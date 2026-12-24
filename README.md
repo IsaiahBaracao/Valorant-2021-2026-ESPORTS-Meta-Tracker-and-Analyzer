@@ -9,60 +9,7 @@ A Python/Streamlit analytics project for international VALORANT professional pla
 - Do not treat missing historical data as zero.
 - Do not calculate an agent win rate until each player-map row can be reliably joined to the map's winning team.
 
-## 1. Create a virtual environment (VS Code terminal)
-
-Windows PowerShell:
-
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-If PowerShell blocks activation, use Command Prompt:
-
-```bat
-.venv\Scripts\activate.bat
-```
-
-## 2. Configure the API
-
-Copy `.env.example` to `.env` and add your Cito API key:
-
-```text
-CITO_API_KEY=your_key_here
-```
-
-Never commit `.env` or share your API key. Check the provider's current plans and historical-data limits before requesting large date ranges. Public sample CSVs are available, but full deep-history access may be plan-limited.
-
-API documentation: https://docs.citoapi.com/docs/api/valorant/
-
-## 3. Initialize the database
-
-```powershell
-python -m src.database
-```
-
-## 4. Test a small API request
-
-```powershell
-python -m src.data_collection
-```
-
-The first test requests only a small January 2026 sample. If it succeeds, inspect `data/raw/api_smoke_test.json`.
-
-## 5. Normalize the data
-
-```powershell
-python -m src.data_cleaning
-```
-
-## 6. Launch the dashboard
-
-```powershell
-streamlit run dashboard/app.py
-```
+**MAKE SURE WHEN RUNNING THE CODE YOU CREATE YOUR OWN ENVIRONMENT**
 
 ## Current development status
 
@@ -81,3 +28,6 @@ Next implementation priorities:
 - Agent win rate: maps won by the team using the agent divided by maps where the agent was used. Requires correct team-to-map winner joins.
 - Player averages: calculate from map-level observations; report sample size alongside every average.
 - Team top-eight status: based on documented event placements, not current rankings or reputation.
+
+
+Direct Link: https://valorant-2021-2026-esports-meta-tracker-and-analyzer-mtegopzjd.streamlit.app/
