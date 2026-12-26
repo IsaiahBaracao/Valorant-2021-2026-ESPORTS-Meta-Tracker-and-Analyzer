@@ -8,6 +8,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 import sys
 from pathlib import Path
@@ -60,6 +61,12 @@ st.markdown(
     [data-testid="stSidebar"] {
         background: #10151e;
         border-right: 1px solid #283140;
+    }
+    /* Keep Streamlit's generated multipage navigation out of the filter sidebar.
+       The app's own icon navigation is rendered across the top of the page. */
+    [data-testid="stSidebarNav"],
+    [data-testid="stSidebarNavSeparator"] {
+        display: none !important;
     }
     h1, h2, h3, h4 {
         font-family: 'Barlow Condensed', sans-serif !important;
@@ -323,6 +330,217 @@ def load_agent_details():
     return details
 
 
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_map_minimaps():
+    """Return official top-down radar images keyed by map display name."""
+    minimaps = {}
+    try:
+        response = requests.get("https://valorant-api.com/v1/maps", timeout=10)
+        response.raise_for_status()
+        for item in response.json().get("data", []):
+            name = item.get("displayName")
+            image = item.get("displayIcon")
+            if name and image:
+                minimaps[name.casefold()] = image
+    except Exception:
+        pass
+    return minimaps
+
+
+def render_strategy_board(map_name: str, map_image: str | None,
+                          agent_options: list[str],
+                          agent_abilities: dict[str, list[str]]):
+    """Interactive tactical board. LOS checks use user-drawn 2D blockers."""
+    payload = {
+        "mapName": map_name,
+        "mapImage": map_image or "",
+        "agentOptions": agent_options,
+        "agentAbilities": agent_abilities,
+        "agentName": agent_options[0] if agent_options else "Agent",
+        "agentSide": "Attack",
+        "abilityName": (agent_abilities.get(agent_options[0], ["Utility marker"])[0]
+                        if agent_options else "Utility marker"),
+    }
+    payload_json = json.dumps(payload).replace("</", "<\\/")
+    html = r"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#edf1f7;font:13px Inter,Arial,sans-serif}
+.shell{border:1px solid #303a49;border-radius:13px;overflow:hidden;background:#10151e}
+.toolbar{display:flex;flex-wrap:wrap;gap:7px;padding:11px;background:#141a24;border-bottom:1px solid #303a49;align-items:center}
+.tool{border:1px solid #3a4658;background:#1a2230;color:#e8edf5;border-radius:7px;padding:8px 11px;cursor:pointer;font-weight:650}
+.tool.active{border-color:#ff4655;background:#3a2029;color:#fff}
+select{background:#1a2230;color:#edf1f7;border:1px solid #3a4658;border-radius:7px;padding:8px;max-width:180px}
+.tool.danger{border-color:#74414a;color:#ff9aa3}
+.hint{color:#aab4c2;margin-left:auto;font-size:12px}
+.canvas-wrap{padding:10px;background:#0d121a}
+canvas{display:block;width:100%;height:auto;max-height:720px;object-fit:contain;background:#111923;border:1px solid #354152;border-radius:8px;touch-action:none}
+.legend{display:flex;gap:16px;flex-wrap:wrap;padding:9px 12px;color:#aeb8c7;font-size:12px;border-top:1px solid #303a49}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+</style></head><body>
+<div class="shell">
+ <div class="toolbar">
+  <button class="tool active" data-tool="select">↖ Select / move</button>
+  <button class="tool" data-tool="agent">＋ Place agent</button>
+  <button class="tool" data-tool="ability">✦ Place ability</button>
+  <button class="tool" data-tool="wall">╱ Draw LOS blocker</button>
+  <button class="tool" data-tool="los">⌁ Check line of sight</button>
+  <button class="tool danger" id="undo">Undo last</button>
+  <button class="tool danger" id="clear">Clear board</button>
+  <button class="tool" id="export">↓ Export plan JSON</button>
+  <select id="agentSelect" aria-label="Agent"></select>
+  <select id="sideSelect" aria-label="Team side"><option>Attack</option><option>Defense</option></select>
+  <select id="abilitySelect" aria-label="Ability"></select>
+  <span class="hint" id="hint">Select / move: drag markers. Choose a tool to begin.</span>
+ </div>
+ <div class="canvas-wrap"><canvas id="board" width="1000" height="760"></canvas></div>
+ <div class="legend">
+  <span><i class="dot" style="background:#ff4655"></i>Attack</span>
+  <span><i class="dot" style="background:#55a8ff"></i>Defense</span>
+  <span>✦ Ability marker</span><span>— User-drawn LOS blocker</span>
+  <span>Green ray = clear · Red ray = blocked</span>
+ </div>
+</div>
+<script>
+const cfg=__PAYLOAD__;
+const canvas=document.getElementById('board'),ctx=canvas.getContext('2d');
+const mapArea={x:20,y:20,w:960,h:720};
+const agentSelect=document.getElementById('agentSelect'),sideSelect=document.getElementById('sideSelect'),abilitySelect=document.getElementById('abilitySelect');
+(cfg.agentOptions||[]).forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;agentSelect.appendChild(o);});
+function refreshAbilityOptions(){const opts=cfg.agentAbilities[cfg.agentName]||['Utility marker'];abilitySelect.innerHTML='';opts.forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;abilitySelect.appendChild(o);});cfg.abilityName=opts[0]||'Utility marker';}
+agentSelect.value=cfg.agentName;refreshAbilityOptions();
+agentSelect.addEventListener('change',()=>{cfg.agentName=agentSelect.value;refreshAbilityOptions();});
+sideSelect.addEventListener('change',()=>{cfg.agentSide=sideSelect.value;});
+abilitySelect.addEventListener('change',()=>{cfg.abilityName=abilitySelect.value;});
+const storageKey='valorant_strategy_'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'_');
+const img=new Image(); let imgReady=false;
+if(cfg.mapImage){img.onload=()=>{imgReady=true;draw()};img.onerror=()=>draw();img.src=cfg.mapImage;}
+let tool='select',agents=[],abilities=[],walls=[],los=[],pending=null,drag=null,undoStack=[];
+function snapshot(){undoStack.push(JSON.stringify({agents,abilities,walls,los}));if(undoStack.length>40)undoStack.shift();}
+function restore(s){const d=JSON.parse(s);agents=d.agents;abilities=d.abilities;walls=d.walls;los=d.los;draw();}
+function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));
+ const tips={select:'Drag placed agents and abilities to reposition them.',agent:'Click the map to place '+cfg.agentName+' ('+cfg.agentSide+').',ability:'Click the map to place '+cfg.abilityName+'.',wall:'Click two points to draw a blocker segment for approximate LOS checks.',los:'Click a placed agent, then click a target point to test line of sight.'};
+ document.getElementById('hint').textContent=tips[t]||'';draw();}
+document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
+function fitImage(){if(imgReady){let r=Math.min(mapArea.w/img.width,mapArea.h/img.height);let w=img.width*r,h=img.height*r;return{x:mapArea.x+(mapArea.w-w)/2,y:mapArea.y+(mapArea.h-h)/2,w,h};}return mapArea;}
+function point(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};}
+function inside(p){let r=fitImage();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h;}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function hit(p){for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<18)return{type:'ability',i};for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<22)return{type:'agent',i};return null;}
+function intersect(a,b,c,d){const cross=(p1,p2,p3)=>(p2.x-p1.x)*(p3.y-p1.y)-(p2.y-p1.y)*(p3.x-p1.x);
+ const d1=cross(a,b,c),d2=cross(a,b,d),d3=cross(c,d,a),d4=cross(c,d,b);return ((d1>0&&d2<0)||(d1<0&&d2>0))&&((d3>0&&d4<0)||(d3<0&&d4>0));}
+function losBlocked(a,b){return walls.some(w=>intersect(a,b,w.a,w.b));}
+function draw(){
+ ctx.clearRect(0,0,1000,760);ctx.fillStyle='#111923';ctx.fillRect(0,0,1000,760);
+ const r=fitImage();if(imgReady)ctx.drawImage(img,r.x,r.y,r.w,r.h);else{
+  ctx.fillStyle='#202b39';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeStyle='#39485b';ctx.lineWidth=2;
+  for(let x=r.x;x<r.x+r.w;x+=48){ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x,r.y+r.h);ctx.stroke();}
+  for(let y=r.y;y<r.y+r.h;y+=48){ctx.beginPath();ctx.moveTo(r.x,y);ctx.lineTo(r.x+r.w,y);ctx.stroke();}
+  ctx.fillStyle='#d5dce7';ctx.font='bold 24px Arial';ctx.textAlign='center';ctx.fillText(cfg.mapName+' · map image unavailable',500,370);
+ }
+ // blockers
+ walls.forEach(w=>{ctx.strokeStyle='#ffca70';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(w.a.x,w.a.y);ctx.lineTo(w.b.x,w.b.y);ctx.stroke();ctx.strokeStyle='#392b1b';ctx.lineWidth=2;ctx.stroke();});
+ // LOS rays
+ los.forEach(l=>{ctx.strokeStyle=l.blocked?'#ff4655':'#55d69e';ctx.lineWidth=3;ctx.setLineDash([9,6]);ctx.beginPath();ctx.moveTo(l.a.x,l.a.y);ctx.lineTo(l.b.x,l.b.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=l.blocked?'#ff7c86':'#69e5ae';ctx.font='bold 14px Arial';ctx.fillText(l.blocked?'BLOCKED':'CLEAR',(l.a.x+l.b.x)/2,(l.a.y+l.b.y)/2-9);});
+ // abilities
+ abilities.forEach(a=>{ctx.fillStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,13,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillText('✦',a.x,a.y+5);ctx.font='11px Arial';ctx.fillText(a.agent+' · '+a.ability,a.x,a.y+29);});
+ // agents
+ agents.forEach(a=>{ctx.fillStyle=a.side==='Attack'?'#ff4655':'#248bd8';ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(a.x,a.y,17,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4);ctx.font='12px Arial';ctx.fillText(a.name+' · '+a.side,a.x,a.y+31);});
+ if(pending){ctx.fillStyle='#ffca70';ctx.beginPath();ctx.arc(pending.x,pending.y,5,0,Math.PI*2);ctx.fill();}
+ ctx.textAlign='left';
+ try{localStorage.setItem(storageKey,JSON.stringify({agents,abilities,walls,los}));}catch(e){}
+}
+try{const saved=JSON.parse(localStorage.getItem(storageKey)||'null');if(saved){agents=saved.agents||[];abilities=saved.abilities||[];walls=saved.walls||[];los=saved.los||[];}}catch(e){}
+canvas.addEventListener('pointerdown',e=>{const p=point(e);if(!inside(p))return;
+ if(tool==='select'){let h=hit(p);if(h){drag={...h};snapshot();canvas.setPointerCapture(e.pointerId);}return;}
+ if(tool==='agent'){snapshot();agents.push({name:cfg.agentName,side:cfg.agentSide,x:p.x,y:p.y});draw();return;}
+ if(tool==='ability'){snapshot();abilities.push({agent:cfg.agentName,ability:cfg.abilityName,side:cfg.agentSide,x:p.x,y:p.y});draw();return;}
+ if(tool==='wall'){if(!pending){pending=p;draw();}else{snapshot();walls.push({a:pending,b:p});pending=null;draw();}return;}
+ if(tool==='los'){if(!pending){let h=hit(p);if(h&&h.type==='agent'){pending={x:agents[h.i].x,y:agents[h.i].y};document.getElementById('hint').textContent='Now click the target point to test LOS.';}else{document.getElementById('hint').textContent='Select an agent marker first.';}draw();}else{snapshot();let blocked=losBlocked(pending,p);los.push({a:pending,b:p,blocked});pending=null;setTool('los');document.getElementById('hint').textContent=blocked?'BLOCKED: a drawn blocker crosses this ray.':'CLEAR: no drawn blocker crosses this ray.';draw();}return;}
+});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=point(e);const arr=drag.type==='agent'?agents:abilities;arr[drag.i].x=p.x;arr[drag.i].y=p.y;draw();});
+canvas.addEventListener('pointerup',()=>{drag=null;});
+document.getElementById('undo').onclick=()=>{if(undoStack.length)restore(undoStack.pop());};
+document.getElementById('clear').onclick=()=>{snapshot();agents=[];abilities=[];walls=[];los=[];pending=null;draw();};
+document.getElementById('export').onclick=()=>{const data={map:cfg.mapName,exportedAt:new Date().toISOString(),agents,abilities,walls,lineOfSightChecks:los,notice:'LOS checks are approximate 2D checks against user-drawn blockers only; they do not include game collision geometry, elevation, or smoke.'};
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href);};
+draw();
+</script></body></html>"""
+    html = html.replace("__PAYLOAD__", payload_json)
+    components.html(html, height=850, scrolling=False)
+
+
+def render_economy_planner(agent_options: list[str]):
+    st.markdown("### 💰 Round economy planner")
+    st.caption(
+        "Build a five-player buy plan. Starting credits, weapon costs, armor, and utility "
+        "allowances are editable planning inputs; utility prices vary by agent and purchase."
+    )
+    presets = {
+        "Pistol · 800 credits": (800, "Classic", "Light", 400),
+        "Eco · 1,000 credits": (1000, "Sheriff", "None", 200),
+        "Half buy · 2,400 credits": (2400, "Spectre", "Light", 400),
+        "Full buy · 4,500 credits": (4500, "Vandal", "Heavy", 600),
+        "Custom": (4500, "Vandal", "Heavy", 600),
+    }
+    preset = st.selectbox("Round preset", list(presets), key="planner_econ_preset")
+    credits, weapon, shield, utility = presets[preset]
+    weapon_costs = {
+        "Classic": 0, "Ghost": 500, "Sheriff": 800, "Frenzy": 450,
+        "Shorty": 300, "Stinger": 1100, "Spectre": 1600, "Bucky": 850,
+        "Judge": 1850, "Bulldog": 2050, "Guardian": 2250, "Phantom": 2900,
+        "Vandal": 2900, "Marshal": 950, "Outlaw": 2400, "Operator": 4700,
+        "Ares": 1600, "Odin": 3200,
+    }
+    shield_costs = {"None": 0, "Light": 400, "Heavy": 1000}
+    defaults = pd.DataFrame([
+        {"Player": f"Player {i+1}", "Agent": "—", "Credits": credits,
+         "Weapon": weapon, "Shield": shield, "Utility budget": utility}
+        for i in range(5)
+    ])
+    edited = st.data_editor(
+        defaults,
+        key=f"planner_economy_{preset}",
+        hide_index=True,
+        use_container_width=True,
+        num_rows="fixed",
+        column_config={
+            "Player": st.column_config.TextColumn("Player", disabled=True),
+            "Agent": st.column_config.SelectboxColumn("Agent", options=["—"] + agent_options),
+            "Credits": st.column_config.NumberColumn("Available credits", min_value=0, max_value=10000, step=50),
+            "Weapon": st.column_config.SelectboxColumn("Weapon", options=list(weapon_costs)),
+            "Shield": st.column_config.SelectboxColumn("Armor", options=list(shield_costs)),
+            "Utility budget": st.column_config.NumberColumn("Utility budget", min_value=0, max_value=5000, step=50),
+        },
+    )
+    plan = edited.copy()
+    plan["Weapon cost"] = plan["Weapon"].map(weapon_costs).fillna(0)
+    plan["Armor cost"] = plan["Shield"].map(shield_costs).fillna(0)
+    plan["Total spend"] = plan["Weapon cost"] + plan["Armor cost"] + pd.to_numeric(plan["Utility budget"], errors="coerce").fillna(0)
+    plan["Remaining"] = pd.to_numeric(plan["Credits"], errors="coerce").fillna(0) - plan["Total spend"]
+    total_credits = int(pd.to_numeric(plan["Credits"], errors="coerce").fillna(0).sum())
+    total_spend = int(plan["Total spend"].sum())
+    total_remaining = total_credits - total_spend
+    c1, c2, c3 = st.columns(3)
+    c1.metric("TEAM CREDITS", f"{total_credits:,}")
+    c2.metric("TEAM SPEND", f"{total_spend:,}")
+    c3.metric("TEAM REMAINING", f"{total_remaining:,}", delta=f"{total_remaining:,} credits")
+    display = plan[["Player", "Agent", "Weapon", "Weapon cost", "Shield", "Armor cost", "Utility budget", "Total spend", "Remaining"]]
+    st.dataframe(display, hide_index=True, use_container_width=True)
+    over = plan[plan["Remaining"] < 0]
+    if not over.empty:
+        st.error("Over budget: " + ", ".join(over["Player"].astype(str).tolist()))
+    else:
+        st.success("Every player is within their entered credit budget.")
+    st.caption(
+        "Preset credits are editable scenario baselines, not a live in-game credit prediction. "
+        "Weapon and armor prices are included as planning defaults; verify prices against the current patch."
+    )
+    csv = plan.to_csv(index=False).encode("utf-8")
+    st.download_button("Download economy plan (CSV)", csv, file_name="valorant-economy-plan.csv", mime="text/csv")
+
+
+
 def numeric_columns(data: pd.DataFrame) -> pd.DataFrame:
     data = data.copy()
     for column in [
@@ -451,6 +669,7 @@ if top8_data.empty:
 
 agent_art, map_art = load_artwork()
 agent_details = load_agent_details()
+map_minimaps = load_map_minimaps()
 
 
 # ============================================================
@@ -459,8 +678,6 @@ agent_details = load_agent_details()
 
 st.sidebar.markdown("## 🎯 VALORANT META")
 st.sidebar.caption("PRO SCENE • HISTORICAL ANALYTICS • 2021–2026")
-st.sidebar.divider()
-
 st.sidebar.divider()
 st.sidebar.markdown("### GLOBAL FILTERS")
 
@@ -525,15 +742,20 @@ page_labels = {
     "🏆  Teams": "Teams",
     "🧩  Compositions": "Compositions",
     "🗺️  Maps": "Maps",
+    "🧭  Planner": "Planner",
     "📚  Data & Guide": "Data & Guide",
 }
 st.markdown(
     """
     <style>
     div[data-testid="stRadio"] > div {
-        display: flex; flex-wrap: wrap; gap: .45rem;
+        display: flex; flex-wrap: nowrap; gap: .45rem;
+        width: 100%; overflow-x: auto; white-space: nowrap;
         padding: .55rem; background: #10151e;
         border: 1px solid #283140; border-radius: 12px;
+    }
+    div[data-testid="stRadio"] > div > label {
+        flex: 0 0 auto;
     }
     div[data-testid="stRadio"] label {
         background: #171e29; border: 1px solid #303b4c;
@@ -1202,6 +1424,65 @@ elif page == "Maps":
 # ============================================================
 # DATA & GUIDE
 # ============================================================
+
+
+# ============================================================
+# STRATEGY PLANNER
+# ============================================================
+
+elif page == "Planner":
+    heading(
+        "TACTICAL WORKSPACE",
+        "Strategy & economy planner",
+        "Build map setups, position agents and utility, test approximate lines of sight, and plan the round buy.",
+    )
+    st.markdown(
+        """
+        <div class="hero" style="margin-top:0">
+          <div class="eyebrow">PLAN THE EXECUTE • CONTROL THE SPACE • MANAGE THE BUY</div>
+          <div class="hero-title" style="font-size:2.05rem">Your team's tactical whiteboard.</div>
+          <div class="hero-sub">Choose a map, place your lineup and utility, sketch sight blockers, and export the setup to share with teammates.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    planner_maps = sorted(top8_data["map_name"].dropna().astype(str).unique().tolist())
+    if not planner_maps:
+        planner_maps = sorted(map_minimaps.keys())
+    if planner_maps:
+        top_map = "Ascent" if "Ascent" in planner_maps else planner_maps[0]
+        chosen_map = st.selectbox(
+            "Choose tactical map",
+            planner_maps,
+            index=planner_maps.index(top_map),
+            key="planner_map_select",
+        )
+    else:
+        chosen_map = "Map unavailable"
+        st.warning("No map names were found in the historical database.")
+    agent_options = sorted(set(top8_data["agent"].dropna().astype(str).tolist()) | {
+        name.title() if name.islower() else name for name in agent_details.keys()
+    })
+    if not agent_options:
+        agent_options = ["Jett", "Sova", "Omen", "Killjoy", "Raze"]
+    agent_abilities = {}
+    for agent_name in agent_options:
+        details = agent_details.get(agent_name.casefold(), {})
+        names = [item.get("name") for item in details.get("abilities", []) if item.get("name")]
+        agent_abilities[agent_name] = names or ["Utility marker"]
+    st.caption("Choose the agent, side, and ability directly in the board toolbar. Board edits persist in this browser while you adjust the economy worksheet.")
+    minimap_url = map_minimaps.get(chosen_map.casefold())
+    if not minimap_url:
+        st.warning("The official map radar image could not be loaded. The board will use a grid fallback; check your internet connection.")
+    render_strategy_board(chosen_map, minimap_url or "", agent_options, agent_abilities)
+    st.info(
+        "Line of sight is an approximate 2D planning aid: draw blocker segments yourself, "
+        "then test a ray from a placed agent to a target point. It does not know the game's "
+        "full collision geometry, elevation, destructible objects, or smoke volumes."
+    )
+    st.divider()
+    render_economy_planner(agent_options)
+
 
 elif page == "Data & Guide":
     heading(

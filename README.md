@@ -175,3 +175,15 @@ GitHub: [@IsaiahBaracao](https://github.com/IsaiahBaracao)
 ---
 
 *This project is an independent fan-made analytics project and is not affiliated with, endorsed by, or sponsored by Riot Games.*
+
+
+## Strategy & Economy Planner
+
+The dashboard includes a **Planner** tab with an interactive tactical board and a five-player round economy worksheet.
+
+- Choose a map and place agents for Attack or Defense.
+- Place ability markers, drag placed markers, draw sight-blocking segments, and test approximate line of sight.
+- Export the tactical board as a JSON plan.
+- Configure each player's credits, weapon, armor, and utility allowance; review team spend and remaining credits; export the economy worksheet as CSV.
+
+**Line-of-sight limitation:** checks are approximate 2D intersections against blocker segments drawn by the user. They are not a game-engine simulation and do not model true map collision geometry, height differences, smoke, or destructible objects. Map radar artwork is fetched from the community-maintained VALORANT API at runtime. Weapon/armor prices and credit presets are editable planning defaults and should be checked against the current game patch.
