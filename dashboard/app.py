@@ -287,6 +287,42 @@ def load_artwork():
     return agent_images, map_images
 
 
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_agent_details():
+    """Fetch official agent descriptions, roles, and ability names when available."""
+    details = {}
+    try:
+        response = requests.get(
+            "https://valorant-api.com/v1/agents?isPlayableCharacter=true",
+            timeout=8,
+        )
+        response.raise_for_status()
+        for item in response.json().get("data", []):
+            name = item.get("displayName")
+            if not name:
+                continue
+            abilities = [
+                {
+                    "name": ability.get("displayName"),
+                    "description": ability.get("description"),
+                }
+                for ability in item.get("abilities", [])
+                if ability.get("displayName")
+            ]
+            role = item.get("role") or {}
+            details[name.casefold()] = {
+                "description": item.get("description") or "",
+                "role": role.get("displayName") or "Role unavailable",
+                "role_description": role.get("description") or "",
+                "abilities": abilities,
+            }
+    except Exception:
+        pass
+    return details
+
+
 def numeric_columns(data: pd.DataFrame) -> pd.DataFrame:
     data = data.copy()
     for column in [
@@ -414,6 +450,7 @@ if top8_data.empty:
     st.stop()
 
 agent_art, map_art = load_artwork()
+agent_details = load_agent_details()
 
 
 # ============================================================
@@ -423,20 +460,6 @@ agent_art, map_art = load_artwork()
 st.sidebar.markdown("## 🎯 VALORANT META")
 st.sidebar.caption("PRO SCENE • HISTORICAL ANALYTICS • 2021–2026")
 st.sidebar.divider()
-
-page = st.sidebar.radio(
-    "NAVIGATION",
-    [
-        "Overview",
-        "Players",
-        "Agents",
-        "Teams",
-        "Compositions",
-        "Maps",
-        "Data & Guide",
-    ],
-    label_visibility="collapsed",
-)
 
 st.sidebar.divider()
 st.sidebar.markdown("### GLOBAL FILTERS")
@@ -492,6 +515,50 @@ st.markdown(
 
 
 # ============================================================
+# TOP NAVIGATION
+# ============================================================
+
+page_labels = {
+    "🏠  Overview": "Overview",
+    "👤  Players": "Players",
+    "🎭  Agents": "Agents",
+    "🏆  Teams": "Teams",
+    "🧩  Compositions": "Compositions",
+    "🗺️  Maps": "Maps",
+    "📚  Data & Guide": "Data & Guide",
+}
+st.markdown(
+    """
+    <style>
+    div[data-testid="stRadio"] > div {
+        display: flex; flex-wrap: wrap; gap: .45rem;
+        padding: .55rem; background: #10151e;
+        border: 1px solid #283140; border-radius: 12px;
+    }
+    div[data-testid="stRadio"] label {
+        background: #171e29; border: 1px solid #303b4c;
+        border-radius: 8px; padding: .45rem .8rem;
+        margin: 0; transition: all .15s ease;
+    }
+    div[data-testid="stRadio"] label:hover {
+        border-color: #ff4655; background: #25202a;
+    }
+    div[data-testid="stRadio"] label p { font-weight: 650; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+selected_page_label = st.radio(
+    "Main navigation",
+    list(page_labels.keys()),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+page = page_labels[selected_page_label]
+st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+
+
+# ============================================================
 # OVERVIEW
 # ============================================================
 
@@ -501,6 +568,31 @@ if page == "Overview":
         "Competitive overview",
         "A snapshot of the international top-eight dataset under the selected filters.",
     )
+
+    st.markdown(
+        """
+        <div class="hero" style="margin-top:0">
+          <div class="eyebrow">YOUR COMPETITIVE RESEARCH COMPANION</div>
+          <div class="hero-title" style="font-size:2.15rem">Understand the meta. Find the patterns.</div>
+          <div class="hero-sub">
+            This tracker turns historical international VALORANT tournament data into an
+            interactive scouting and research workspace. Compare how pros perform,
+            which agents appear on which maps, what team compositions are used, and how
+            competitive trends shift from year to year.
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    intro_cols = st.columns(3)
+    intro_cards = [
+        ("🎭", "Scout agents", "Review official roles and abilities alongside historical performance, map results, and observed pairings."),
+        ("🧠", "Read the meta", "Track agent popularity, player performance, team placements, and five-agent compositions."),
+        ("🧭", "Explore the evidence", "Use the year, tournament, and map filters to focus the same dataset across every section."),
+    ]
+    for col, (symbol, title, description) in zip(intro_cols, intro_cards):
+        with col:
+            st.markdown(f"""<div style="background:#141a24;border:1px solid #283140;border-radius:12px;padding:16px;min-height:145px"><div style="font-size:1.5rem">{symbol}</div><b>{title}</b><div style="color:#aab3c1;font-size:.85rem;margin-top:7px">{description}</div></div>""", unsafe_allow_html=True)
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("PLAYER-MAP RECORDS", f"{len(filtered):,}")
@@ -695,8 +787,8 @@ elif page == "Players":
 elif page == "Agents":
     heading(
         "AGENT INTELLIGENCE",
-        "Agent meta",
-        "Pick frequency, performance, and observed map results.",
+        "Agent dossiers",
+        "Explore each agent's role, official ability kit, competitive strengths, weaknesses, map results, and statistical pairings.",
     )
 
     agent_stats = (
@@ -716,51 +808,161 @@ elif page == "Agents":
     agent_stats["Map_Win_Rate"] *= 100
 
     if not agent_stats.empty:
-        featured = st.columns(5)
-        for index, row in enumerate(agent_stats.head(10).itertuples(index=False)):
-            with featured[index % 5]:
-                image_url = agent_art.get(str(row.agent).casefold())
-                if image_url:
-                    st.image(image_url, use_container_width=True)
-                st.markdown(f"**{row.agent}**")
-                st.caption(f"{int(row.Picks):,} picks · {int(row.Maps):,} maps")
+        # Agent selection is data-driven and respects all global filters.
+        selected_agent = st.selectbox(
+            "Choose an agent",
+            agent_stats["agent"].tolist(),
+            format_func=lambda name: f"{name}  ·  {int(agent_stats.loc[agent_stats['agent'] == name, 'Picks'].iloc[0]):,} picks",
+        )
+        profile = filtered[filtered["agent"] == selected_agent].copy()
+        meta = agent_details.get(str(selected_agent).casefold(), {})
+        art_url = agent_art.get(str(selected_agent).casefold())
 
-        st.divider()
-        display = agent_stats.rename(
-            columns={"agent": "Agent", "Map_Win_Rate": "Map win rate"}
-        ).copy()
-        st.dataframe(
-            display.round({"ACS": 1, "ADR": 1, "KAST": 1, "Map win rate": 1}),
-            use_container_width=True,
-            hide_index=True,
+        hero_left, hero_right = st.columns([1, 2.4], vertical_alignment="center")
+        with hero_left:
+            if art_url:
+                st.image(art_url, use_container_width=True)
+        with hero_right:
+            st.markdown(f"## {selected_agent}")
+            st.markdown(f"**{meta.get('role', 'Role details unavailable')}**")
+            st.write(meta.get("description") or "Official agent description is currently unavailable.")
+            st.caption("Agent artwork, role, and ability descriptions are retrieved from the community-maintained VALORANT API. Competitive metrics below come from this project's filtered historical dataset.")
+
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("PICKS", f"{len(profile):,}")
+        k2.metric("MAPS PLAYED", f"{profile['map_record_id'].nunique():,}")
+        k3.metric("AVG ACS", fmt(safe_mean(profile["acs"])))
+        k4.metric("OBSERVED MAP WIN RATE", fmt(safe_mean(profile["won_map"]) * 100 if profile["won_map"].notna().any() else None, 1, "%"))
+
+        tab_profile, tab_maps, tab_pairs = st.tabs(
+            ["📊 Performance profile", "🗺️ Recommended maps", "🤝 Agent pairings"]
         )
 
-        left, right = st.columns(2)
-        with left:
-            heading("PICK FREQUENCY", "Agent usage")
-            fig = px.bar(
-                agent_stats.head(15).sort_values("Picks"),
-                x="Picks", y="agent", orientation="h",
-                color="Picks", color_continuous_scale=["#69232d", RED],
-            )
-            fig.update_layout(coloraxis_showscale=False)
-            st.plotly_chart(chart_style(fig, 430), use_container_width=True)
+        with tab_profile:
+            st.markdown("### Ability kit")
+            abilities = meta.get("abilities", [])
+            if abilities:
+                ability_cols = st.columns(min(4, len(abilities)))
+                for idx, ability in enumerate(abilities):
+                    with ability_cols[idx % len(ability_cols)]:
+                        st.markdown(f"**{ability.get('name', 'Ability')}**")
+                        st.caption(ability.get("description") or "Description unavailable.")
+            else:
+                st.info("Ability information could not be loaded. Competitive statistics remain available.")
 
-        with right:
-            heading("META EVOLUTION", "Most-used agents by year")
-            yearly = (
-                filtered.groupby(["year", "agent"]).size()
-                .reset_index(name="Picks")
-            )
-            top_agents = agent_stats.head(7)["agent"].tolist()
-            yearly = yearly[yearly["agent"].isin(top_agents)]
-            fig = px.line(yearly, x="year", y="Picks", color="agent", markers=True)
-            st.plotly_chart(chart_style(fig, 430), use_container_width=True)
+            st.markdown("### Competitive strengths & weaknesses")
+            # Relative performance indicators, not claims about the agent's in-game kit.
+            metric_specs = [
+                ("ACS", "acs", "higher"),
+                ("ADR", "adr", "higher"),
+                ("KAST", "kast", "higher"),
+                ("Headshot %", "headshot_pct", "higher"),
+            ]
+            strengths, weaknesses = [], []
+            for label, column, direction in metric_specs:
+                agent_value = safe_mean(profile[column]) if column in profile else None
+                baseline = safe_mean(filtered[column]) if column in filtered else None
+                if agent_value is None or baseline is None:
+                    continue
+                if agent_value >= baseline * 1.03:
+                    strengths.append((label, agent_value, baseline))
+                elif agent_value <= baseline * 0.97:
+                    weaknesses.append((label, agent_value, baseline))
+            left, right = st.columns(2)
+            with left:
+                st.markdown("#### <span style='color:#55c98a'>▲ Relative strengths</span>", unsafe_allow_html=True)
+                if strengths:
+                    for label, value, baseline in strengths:
+                        st.markdown(f"**{label}:** {fmt(value)} vs dataset average {fmt(baseline)}")
+                else:
+                    st.caption("No measured metric is at least 3% above the filtered dataset average.")
+            with right:
+                st.markdown("#### <span style='color:#ff7883'>▼ Relative weaknesses</span>", unsafe_allow_html=True)
+                if weaknesses:
+                    for label, value, baseline in weaknesses:
+                        st.markdown(f"**{label}:** {fmt(value)} vs dataset average {fmt(baseline)}")
+                else:
+                    st.caption("No measured metric is at least 3% below the filtered dataset average.")
+            st.caption("Strengths and weaknesses are statistical comparisons of player-map outcomes while using this agent. They are not a judgement of the agent's ability design or proof that the agent caused those outcomes.")
 
-        st.caption(
-            "Agent map win rate is the share of player-map records on maps won by that "
-            "player's team. It is descriptive and is not a causal agent win probability."
-        )
+            metric_trend = profile.groupby("year", as_index=False).agg(
+                ACS=("acs", "mean"), ADR=("adr", "mean"), KAST=("kast", "mean")
+            )
+            if not metric_trend.empty:
+                fig = px.line(metric_trend, x="year", y=["ACS", "ADR", "KAST"], markers=True, title="Performance trend by year")
+                st.plotly_chart(chart_style(fig, 350), use_container_width=True)
+
+        with tab_maps:
+            st.markdown("### Maps where this agent has performed best")
+            map_profile = (
+                profile.groupby("map_name")
+                .agg(
+                    Maps=("map_record_id", "nunique"),
+                    Picks=("stat_id", "count"),
+                    ACS=("acs", "mean"),
+                    ADR=("adr", "mean"),
+                    KAST=("kast", "mean"),
+                    Win_Rate=("won_map", "mean"),
+                )
+                .reset_index()
+            )
+            map_profile["Win_Rate"] *= 100
+            min_map_sample = st.slider("Minimum player-map records per map", 5, 50, 10, key="agent_map_min")
+            eligible_maps = map_profile[map_profile["Picks"] >= min_map_sample].copy()
+            eligible_maps = eligible_maps.sort_values(["Win_Rate", "Picks"], ascending=[False, False])
+            if not eligible_maps.empty:
+                best_map = eligible_maps.iloc[0]
+                st.success(f"Top observed map: {best_map['map_name']} · {best_map['Win_Rate']:.1f}% map win rate across {int(best_map['Picks'])} player-map records")
+                fig = px.bar(eligible_maps.sort_values("Win_Rate"), x="Win_Rate", y="map_name", orientation="h", color="Win_Rate", color_continuous_scale=["#69232d", RED], hover_data=["Maps", "Picks", "ACS"])
+                fig.update_layout(coloraxis_showscale=False, xaxis_title="Observed map win rate (%)", yaxis_title="")
+                st.plotly_chart(chart_style(fig, 380), use_container_width=True)
+                st.dataframe(eligible_maps.rename(columns={"map_name": "Map", "Win_Rate": "Observed map win rate"}).round(1), use_container_width=True, hide_index=True)
+            else:
+                st.info("Not enough observations per map at the selected minimum.")
+            st.caption("Map recommendations are ranked by observed map win rate among maps meeting the sample threshold. They are descriptive, not causal, and may reflect team, opponent, and tournament differences.")
+
+        with tab_pairs:
+            st.markdown("### Best statistical agent pairings")
+            # Count co-occurrence within the same team's five-player map lineup.
+            lineup = (
+                filtered.dropna(subset=["agent", "team_name", "map_record_id"])
+                .groupby(["team_name", "map_record_id"])
+                .agg(Agents=("agent", lambda values: sorted(set(values.astype(str)))),
+                     Won=("won_map", "mean"))
+                .reset_index()
+            )
+            pair_rows = []
+            for row in lineup.itertuples(index=False):
+                if selected_agent not in row.Agents:
+                    continue
+                for partner in row.Agents:
+                    if partner != selected_agent:
+                        pair_rows.append({"Partner": partner, "Won": row.Won, "Map": row.map_record_id})
+            if pair_rows:
+                pair_data = pd.DataFrame(pair_rows)
+                pair_summary = pair_data.groupby("Partner").agg(
+                    Maps=("Map", "nunique"),
+                    Lineup_Records=("Map", "size"),
+                    Win_Rate=("Won", "mean"),
+                ).reset_index()
+                pair_summary["Win_Rate"] *= 100
+                min_pair_maps = st.slider("Minimum maps together", 1, 30, 5, key="agent_pair_min")
+                pair_summary = pair_summary[pair_summary["Maps"] >= min_pair_maps].sort_values(["Win_Rate", "Maps"], ascending=[False, False])
+                if not pair_summary.empty:
+                    best = pair_summary.iloc[0]
+                    st.success(f"Top observed pairing: {selected_agent} + {best['Partner']} · {best['Win_Rate']:.1f}% across {int(best['Maps'])} maps")
+                    fig = px.bar(pair_summary.sort_values("Win_Rate"), x="Win_Rate", y="Partner", orientation="h", color="Win_Rate", color_continuous_scale=["#69232d", RED], hover_data=["Maps"])
+                    fig.update_layout(coloraxis_showscale=False, xaxis_title="Observed team-map win rate (%)", yaxis_title="")
+                    st.plotly_chart(chart_style(fig, 380), use_container_width=True)
+                    st.dataframe(pair_summary.rename(columns={"Win_Rate": "Observed win rate", "Maps": "Maps together"}).round(1), use_container_width=True, hide_index=True)
+                else:
+                    st.info("No agent pair meets the selected minimum map sample.")
+            else:
+                st.info("No complete agent pairing observations are available in this filtered sample.")
+            st.caption("Pairings are co-occurrences in the same team's map lineup. Each pair's win rate is descriptive and does not establish synergy or causation; opponent strength and team context are not controlled.")
+
+        with st.expander("All agents in the filtered sample"):
+            st.dataframe(agent_stats.rename(columns={"agent": "Agent", "Map_Win_Rate": "Observed map win rate"}).round(1), use_container_width=True, hide_index=True)
     else:
         st.info("No agent records match the current filters.")
 

@@ -35,9 +35,9 @@ Rather than simply presenting match results, the dashboard organizes historical 
 
 | Section | Description |
 |---|---|
-| Overview | Competitive statistics and historical trends. |
+| Overview | Project introduction, headline statistics, and historical trends. |
 | Players | Individual performance metrics and leaderboards. |
-| Agents | Agent selection frequency and performance. |
+| Agents | Agent dossiers with official roles and abilities, statistical strengths/weaknesses, map recommendations, and observed agent pairings. |
 | Teams | Tournament placements and team history. |
 | Compositions | Five-agent lineups and descriptive win-rate analysis. |
 | Maps | Map frequency and agent usage patterns. |
@@ -50,6 +50,8 @@ Users can explore the dataset through shared filters:
 - Tournament year
 - Tournament or event
 - Map
+
+The main navigation is displayed across the top of the dashboard, with an icon for each section. Global filters remain in the sidebar.
 
 Filters apply across dashboard pages to make comparisons easier.
 
