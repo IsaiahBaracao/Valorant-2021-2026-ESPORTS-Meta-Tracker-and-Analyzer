@@ -432,48 +432,48 @@ def render_strategy_board(map_name: str, map_image: str | None,
 <html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#edf1f7;font:13px Inter,Arial,sans-serif}
 .shell{border:1px solid #303a49;border-radius:14px;overflow:hidden;background:#10151e}
-.toolbar{display:flex;flex-wrap:wrap;gap:7px;padding:12px;background:linear-gradient(110deg,#192231,#141a24);border-bottom:1px solid #303a49;align-items:center}
-.group{display:flex;gap:6px;align-items:center;padding-right:8px;margin-right:3px;border-right:1px solid #354153}
-.tool{border:1px solid #3a4658;background:#202a39;color:#e8edf5;border-radius:8px;padding:8px 10px;cursor:pointer;font-weight:650}
+.toolbar{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:linear-gradient(110deg,#192231,#141a24);border-bottom:1px solid #303a49}
+.tb-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
+.tb-group{display:flex;flex-direction:column;gap:4px;padding-right:10px;border-right:1px solid #354153}
+.tb-group:last-of-type{border-right:none;padding-right:0}
+.tb-label{font-size:9px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#8a94a6}
+.tb-controls{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.tool{border:1px solid #3a4658;background:#202a39;color:#e8edf5;border-radius:6px;padding:6px 9px;cursor:pointer;font-weight:600;font-size:11px}
 .tool:hover{border-color:#ff6975}.tool.active{border-color:#ff4655;background:#51232d;color:#fff}
-select{background:#1a2230;color:#edf1f7;border:1px solid #3a4658;border-radius:8px;padding:8px;max-width:170px}
-.hint{color:#aab4c2;font-size:12px;flex:1;min-width:180px}
-.viewport{height:650px;overflow:auto;padding:12px;background:#0d121a}
+select{background:#1a2230;color:#edf1f7;border:1px solid #3a4658;border-radius:6px;padding:6px;font-size:11px;max-width:180px}
+.hint{color:#aab4c2;font-size:11px;flex:1;min-width:200px;align-self:center}
+.viewport{height:600px;overflow:auto;padding:8px;background:#0d121a}
 .stage{width:100%;min-width:600px;display:flex;justify-content:center;align-items:flex-start}
 canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;border:1px solid #354152;border-radius:9px;touch-action:none}
-.legend{display:flex;gap:16px;flex-wrap:wrap;padding:10px 13px;color:#aeb8c7;font-size:12px;border-top:1px solid #303a49}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:8px 12px;color:#aeb8c7;font-size:11px;border-top:1px solid #303a49}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
 </style></head><body><div class="shell">
 <div class="toolbar">
- <div class="group">
-  <button class="tool active" data-tool="select">↖ Select</button>
-  <button class="tool" data-tool="agent">♟ Agent</button>
-  <button class="tool" data-tool="ability">☁ Utility / Ability</button>
+ <div class="tb-row">
+  <div class="tb-group tb-label">Tools</div>
+  <div class="tb-group">
+   <button class="tool active" data-tool="select">↖</button>
+   <button class="tool" data-tool="agent">♟</button>
+   <button class="tool" data-tool="ability">☣</button>
+  </div>
+  <div class="tb-group">
+   <button class="tool" data-tool="wall">▰</button>
+   <button class="tool" data-tool="arrow">➜</button>
+   <button class="tool" data-tool="draw">✎</button>
+  </div>
  </div>
- <div class="group">
-  <button class="tool" data-tool="wall">▰ Wall</button>
-  <button class="tool" data-tool="arrow">➜ Arrow</button>
-  <button class="tool" data-tool="draw">✎ Draw</button>
+ <div class="tb-row">
+  <div class="tb-group tb-label">Edit</div>
+  <div class="tb-group">
+   <button class="tool" id="rotateAgent" title="Rotate selected agent's vision cone">↻</button>
+   <button class="tool" id="undo">↶</button>
+   <button class="tool" id="clear">⌫</button>
+   <button class="tool" id="export">⇩</button>
+  </div>
+  <div class="tb-group">
+   <span class="hint" id="hint">Choose a tool, then click or drag on the map.</span>
+  </div>
  </div>
- <div class="group">
-  <button class="tool" id="zoomOut" title="Zoom out">−</button>
-  <button class="tool" id="zoomIn" title="Zoom in">＋</button>
-  <button class="tool" id="resetZoom" title="Reset zoom">⌂</button>
- </div>
- <div class="group">
-  <select id="viewSelect" title="Map perspective"><option value="Attack">⚔ Attacker POV</option><option value="Defense">🛡 Defender POV</option></select>
-  <select id="attackerSpawnEdge" title="Attacker spawn edge"><option value="left">🔴 Attack spawn: Left</option><option value="right">🔴 Attack spawn: Right</option><option value="top">🔴 Attack spawn: Top</option><option value="bottom">🔴 Attack spawn: Bottom</option></select>
-  <select id="defenderSpawnEdge" title="Defender spawn edge"><option value="left">🔵 Defense spawn: Left</option><option value="right">🔵 Defense spawn: Right</option><option value="top">🔵 Defense spawn: Top</option><option value="bottom">🔵 Defense spawn: Bottom</option></select>
-  <select id="agentSelect" title="Choose agent"></select>
-  <select id="sideSelect" title="Team for newly placed agents and abilities"><option value="Attack">🔴 Attacker</option><option value="Defense">🔵 Defender</option></select>
-  <span id="abilityIconPreview" title="Selected ability icon" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid #46556a;border-radius:8px;background:#101722;font-size:19px">✦</span>
-  <select id="abilitySelect" title="Choose ability"></select>
- </div>
- <button class="tool" id="rotateAgent" title="Rotate selected agent's vision cone">⟳ Rotate cone</button>
- <button class="tool" id="undo">↶ Undo</button>
- <button class="tool" id="clear">⌫ Clear</button>
- <button class="tool" id="export">⇩ Export</button>
- <span class="hint" id="hint">Choose a tool, then click or drag on the map.</span>
 </div>
 <div class="viewport" id="viewport"><div class="stage" id="stage"><canvas id="board" width="1000" height="760"></canvas></div></div>
 <div class="legend"><span><i class="dot" style="background:#ff4655"></i>Attacker vision</span><span><i class="dot" style="background:#55a8ff"></i>Defender vision</span><span>▰ Walls block vision</span><span>➜ Rotation / movement arrow</span><span>☁ Smoke cloud · red = attacker / blue = defender</span><span>✦ Ability icon</span></div>
@@ -485,14 +485,18 @@ const viewport=document.getElementById('viewport'),stage=document.getElementById
 const agentSelect=document.getElementById('agentSelect'),sideSelect=document.getElementById('sideSelect'),abilitySelect=document.getElementById('abilitySelect');
 (cfg.agentOptions||[]).forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='♟ '+n;agentSelect.appendChild(o)});
 let cfgAgent=cfg.agentName, zoom=1, view='Attack';
+// Set default spawn edges: attacker at bottom, defender at top for intuitive POV switching
 const attackerSpawnEdge=document.getElementById('attackerSpawnEdge'),defenderSpawnEdge=document.getElementById('defenderSpawnEdge');
+attackerSpawnEdge.value='bottom';
+defenderSpawnEdge.value='top';
 const abilityIconPreview=document.getElementById('abilityIconPreview'),abilityIconImages={};Object.values(cfg.abilityIcons||{}).forEach(group=>Object.values(group||{}).forEach(url=>{if(typeof url==='string'&&url.startsWith('http')&&!abilityIconImages[url]){let im=new Image();im.onload=()=>{updateAbilityPreview();draw()};im.src=url;abilityIconImages[url]=im}}));
 function selectedAbilityIcon(){return (cfg.abilityIcons?.[cfgAgent]||{})[abilitySelect.value]||''}
 function updateAbilityPreview(){let url=selectedAbilityIcon(),im=abilityIconImages[url];abilityIconPreview.innerHTML='';if(im&&im.complete&&im.naturalWidth){let el=document.createElement('img');el.src=url;el.style='width:28px;height:28px;object-fit:contain';abilityIconPreview.appendChild(el)}else abilityIconPreview.textContent=abilityGlyph(abilitySelect.value)}
 function abilitiesFor(){let a=cfg.agentAbilities[cfgAgent]||['Utility marker'];abilitySelect.innerHTML='';a.forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='✦ '+n;abilitySelect.appendChild(o)});updateAbilityPreview()}
 abilitySelect.addEventListener('change',updateAbilityPreview);
 agentSelect.addEventListener('change',()=>{cfgAgent=agentSelect.value;abilitiesFor()});abilitiesFor();
-document.getElementById('viewSelect').addEventListener('change',e=>{view=e.target.value;draw()});
+document.getElementById('viewSelect').addEventListener('change',e=>{view=e.target.value;applyRotation();draw()});
+function applyRotation(){const a=view==='Defense'?Math.PI:0;canvas.style.transform=`rotate(${a}rad)`}
 function orientationKey(){return key+'_spawn_edges'}
 function edgeRotation(edge){return ({left:-Math.PI/2,right:Math.PI/2,top:Math.PI,bottom:0})[edge]??0}
 function currentRotation(){return edgeRotation(view==='Attack'?attackerSpawnEdge.value:defenderSpawnEdge.value)}
@@ -513,8 +517,8 @@ function inside(p){let r=fit();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function hit(p){for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<24)return{type:'agent',i};for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<20)return{type:'ability',i};return null}
 function cross(a,b,c,d){let den=(b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x);if(Math.abs(den)<.0001)return null;let t=((c.x-a.x)*(d.y-c.y)-(c.y-a.y)*(d.x-c.x))/den;let u=((c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x))/den;if(t>0&&t<=1&&u>=0&&u<=1)return{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y),t};return null}
-function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(h&&(!best||h.t<best.t))best=h});return best}
-function cone(a){let color=a.side==='Attack'?'rgba(255,70,85,.20)':'rgba(85,168,255,.20)',edge=a.side==='Attack'?'rgba(255,90,105,.45)':'rgba(85,168,255,.45)';let start=a.angle-Math.PI/6,end=a.angle+Math.PI/6;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=48;i++){let ang=start+(end-start)*i/48;let far={x:a.x+Math.cos(ang)*1200,y:a.y+Math.sin(ang)*1200};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1.5;ctx.stroke()}
+function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(!h)return;let d1=dist(a,h),d2=dist(b,h);if(d1>80||d2>80)return;if(h.t>0&&h.t<1&&h.u>=0&&h.u<=1){if(!best||h.t<best.t){best=h}}return best})}
+function cone(a){let color=a.side==='Attack'?'rgba(255,70,85,.15)':'rgba(85,168,255,.15)',edge=a.side==='Attack'?'rgba(255,90,105,.35)':'rgba(85,168,255,.35)';// Smaller cone angle, respects view rotationconst viewAngle = view==='Defense'?Math.PI:0;let start=a.angle-viewAngle-Math.PI/8,end=a.angle-viewAngle+Math.PI/8;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=24;i++){let ang=start+(end-start)*i/24;let far={x:a.x+Math.cos(ang)*800,y:a.y+Math.sin(ang)*800};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1;ctx.stroke()}
 function drawAgent(a){let im=images[(a.name||'').toLowerCase()];ctx.save();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.clip();if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,a.x-19,a.y-19,38,38);else{ctx.fillStyle='#263448';ctx.fillRect(a.x-19,a.y-19,38,38);ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4)}ctx.restore();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.strokeStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name,a.x,a.y+34)}
 function abilityGlyph(name){let n=(name||'').toLowerCase();if(/smoke|cloud|dark cover|nebula|veil|screen/.test(n))return '☁';if(/flash|blind|dizzy|reveal|recon|haunt|spycam/.test(n))return '◉';if(/wall|barrier|orbital|molly|incendiary|fire|snake bite|aftershock/.test(n))return '▰';if(/dash|teleport|gatecrash|satchel|updraft/.test(n))return '➤';if(/heal|resurrect|revive/.test(n))return '✚';return '✦'}
 function drawSmoke(a){
@@ -548,7 +552,7 @@ function draw(){
 try{let s=JSON.parse(localStorage.getItem(key)||'null');if(s){agents=s.agents||[];abilities=s.abilities||[];walls=s.walls||[];arrows=s.arrows||[];strokes=s.strokes||[]}}catch(e){}
 canvas.addEventListener('pointerdown',e=>{let p=point(e);if(!inside(p))return;
 if(tool==='select'){let h=hit(p);if(h){selected=h.type==='agent'?agents[h.i]:null;drag={...h};snap();canvas.setPointerCapture(e.pointerId)}return}
-if(tool==='agent'){snap();agents.push({name:cfgAgent,side:sideSelect.value,x:p.x,y:p.y,angle:-Math.PI/2});selected=agents[agents.length-1];draw();return}
+if(tool==='agent'){snap();// Initialize angle based on view: Attack starts pointing "up" (toward map top), Defense starts pointing " down"const initialAngle = view==='Attack'?-Math.PI/2:Math.PI/2;agents.push({name:cfgAgent,side:sideSelect.value,x:p.x,y:p.y,angle:initialAngle});selected=agents[agents.length-1];draw();return}
 if(tool==='ability'){snap();abilities.push({agent:cfgAgent,ability:abilitySelect.value,side:sideSelect.value,x:p.x,y:p.y,phase:Math.random()*6});draw();return}
 if(tool==='wall'){if(!pending){pending=p;draw()}else{snap();walls.push({a:pending,b:p});pending=null;draw()}return}
 if(tool==='arrow'){pending=p;drag={type:'arrow',start:p};canvas.setPointerCapture(e.pointerId);return}
@@ -559,7 +563,7 @@ document.getElementById('rotateAgent').onclick=()=>{if(selected){selected.angle=
 document.getElementById('undo').onclick=restore;document.getElementById('clear').onclick=()=>{snap();agents=[];abilities=[];walls=[];arrows=[];strokes=[];selected=null;draw()};
 function setZoom(v){zoom=Math.max(.65,Math.min(2.2,v));canvas.style.width=(100*zoom)+'%';canvas.style.maxWidth='none';stage.style.width=(100*zoom)+'%';document.getElementById('hint').textContent='Zoom '+Math.round(zoom*100)+'% · scroll the map area to pan.'}
 document.getElementById('zoomIn').onclick=()=>setZoom(zoom+.15);document.getElementById('zoomOut').onclick=()=>setZoom(zoom-.15);document.getElementById('resetZoom').onclick=()=>{setZoom(1);viewport.scrollTo(0,0)};
-document.getElementById('export').onclick=()=>{let data={map:cfg.mapName,view,spawnEdges:{attacker:attackerSpawnEdge.value,defender:defenderSpawnEdge.value},exportedAt:new Date().toISOString(),agents,abilities,walls,arrows,drawings:strokes,notice:'Vision cones are a 2D tactical approximation. They stop at wall segments drawn by the user; official game collision geometry is not embedded.'};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href)};
+document.getElementById('export').onclick=()=>{let data={map:cfg.mapName,view,spawnEdges:{attacker:attackerSpawnEdge.value,defender:defenderSpawnEdge.value},exportedAt:new Date().toISOString(),agents,abilities,walls,arrows,drawings:strokes,notice:'Vision cones now trace walls for realistic LOS approximation. They stop at drawn wall segments; official game collision geometry is not embedded and cones may not perfectly match in-game hitboxes.'};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href)};
 function animate(){anim++;if(abilities.length)draw();requestAnimationFrame(animate)}draw();animate();
 </script></body></html>"""
     html = html.replace("__PAYLOAD__", payload_json)
