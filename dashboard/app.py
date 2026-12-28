@@ -1414,7 +1414,7 @@ elif page == "Planner":
     if not minimap_url:
         st.warning("The official map radar image could not be loaded. The board will use a grid fallback; check your internet connection.")
     render_strategy_board(
-        chosen_map, minimap_url or "", agent_options, agent_abilities, agent_images
+        chosen_map, minimap_url or "", agent_options, agent_abilities, agent_art
     )
     st.caption("Vision is a 2D tactical approximation: cones are clipped by wall segments you draw on the board. The website does not contain Riot's complete in-game collision geometry or elevation data.")
 
