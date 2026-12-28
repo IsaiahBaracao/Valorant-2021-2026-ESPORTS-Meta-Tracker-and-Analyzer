@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import sqlite3
 import json
+import re
+import html as html_module
 from pathlib import Path
 
 import pandas as pd
@@ -307,6 +309,53 @@ def load_artwork():
 
 
 
+def format_ability_description(description: str) -> str:
+    """Safely render VALORANT API custom text tags as readable formatted HTML."""
+    if not description:
+        return "Description unavailable."
+
+    tag_html = {
+        "whitebold": "<strong>",
+        "debuffred": '<span style="color:#ff7883;font-weight:700">',
+        "green": '<span style="color:#55c98a;font-weight:700">',
+    }
+    closing_html = {
+        "whitebold": "</strong>",
+        "debuffred": "</span>",
+        "green": "</span>",
+    }
+    parts = re.split(r"(<\/?[a-zA-Z]+>|</>)", str(description))
+    stack = []
+    output = []
+    for part in parts:
+        if not part:
+            continue
+        if part == "</>":
+            if stack:
+                output.append(closing_html[stack.pop()])
+        elif part.startswith("<") and part.endswith(">"):
+            tag = part[1:-1].lower()
+            if tag in tag_html:
+                output.append(tag_html[tag])
+                stack.append(tag)
+            elif tag.startswith("/") and tag[1:] in closing_html:
+                name = tag[1:]
+                if name in stack:
+                    # Close nested formatting safely through the matching tag.
+                    while stack:
+                        opened = stack.pop()
+                        output.append(closing_html[opened])
+                        if opened == name:
+                            break
+            else:
+                output.append(html_module.escape(part))
+        else:
+            output.append(html_module.escape(part))
+    while stack:
+        output.append(closing_html[stack.pop()])
+    return "".join(output)
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def load_agent_details():
     """Fetch official agent descriptions, roles, and ability names when available."""
@@ -414,6 +463,8 @@ canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;
  </div>
  <div class="group">
   <select id="viewSelect" title="Map perspective"><option value="Attack">⚔ Attacker view</option><option value="Defense">🛡 Defender view</option></select>
+  <select id="attackSpawnEdge" title="Attacker spawn edge"><option value="bottom" selected>Atk spawn: Bottom</option><option value="top">Atk spawn: Top</option><option value="left">Atk spawn: Left</option><option value="right">Atk spawn: Right</option></select>
+  <select id="defenseSpawnEdge" title="Defender spawn edge"><option value="top" selected>Def spawn: Top</option><option value="bottom">Def spawn: Bottom</option><option value="left">Def spawn: Left</option><option value="right">Def spawn: Right</option></select>
   <select id="agentSelect" title="Choose agent"></select>
   <select id="sideSelect" title="Team"><option value="Attack">🔴 Attacker</option><option value="Defense">🔵 Defender</option></select>
   <span id="abilityIconPreview" title="Selected ability icon" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid #46556a;border-radius:8px;background:#101722;font-size:19px">✦</span>
@@ -441,23 +492,45 @@ function updateAbilityPreview(){let url=selectedAbilityIcon(),im=abilityIconImag
 function abilitiesFor(){let a=cfg.agentAbilities[cfgAgent]||['Utility marker'];abilitySelect.innerHTML='';a.forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='✦ '+n;abilitySelect.appendChild(o)});updateAbilityPreview()}
 abilitySelect.addEventListener('change',updateAbilityPreview);
 agentSelect.addEventListener('change',()=>{cfgAgent=agentSelect.value;abilitiesFor()});abilitiesFor();
-sideSelect.addEventListener('change',()=>{});document.getElementById('viewSelect').addEventListener('change',e=>{view=e.target.value;sideSelect.value=view;draw()});
+sideSelect.addEventListener('change',()=>{});
+const viewSelect=document.getElementById('viewSelect'),attackSpawnEdge=document.getElementById('attackSpawnEdge'),defenseSpawnEdge=document.getElementById('defenseSpawnEdge');
+function rotationForEdge(edge){return ({bottom:0,top:Math.PI,left:-Math.PI/2,right:Math.PI/2})[edge]??0}
+function viewRotation(){return rotationForEdge(view==='Attack'?attackSpawnEdge.value:defenseSpawnEdge.value)}
+function updateView(){view=viewSelect.value;sideSelect.value=view;draw()}
+viewSelect.addEventListener('change',updateView);attackSpawnEdge.addEventListener('change',draw);defenseSpawnEdge.addEventListener('change',draw);
 const images={};Object.entries(cfg.agentImages||{}).forEach(([name,url])=>{let im=new Image();im.crossOrigin='anonymous';im.onload=draw;im.src=url;images[name.toLowerCase()]=im});
 const key='valorant_strategy_'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'_');
 const mapImg=new Image();let mapReady=false;if(cfg.mapImage){mapImg.onload=()=>{mapReady=true;draw()};mapImg.src=cfg.mapImage}
 let tool='select',agents=[],abilities=[],walls=[],arrows=[],strokes=[],pending=null,drag=null,undoStack=[],selected=null,anim=0;
 function snap(){undoStack.push(JSON.stringify({agents,abilities,walls,arrows,strokes}));if(undoStack.length>50)undoStack.shift()}
 function restore(){if(!undoStack.length)return;let d=JSON.parse(undoStack.pop());({agents,abilities,walls,arrows,strokes}=d);draw()}
-function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));let tips={select:'Drag agents and utility markers. Select an agent, then rotate its vision cone.',agent:'Click to place the selected agent portrait.',ability:'Choose an ability, then click to place its visual marker. Smoke abilities appear as team-coloured cloud zones.',wall:'Click two points to place a wall; vision cones stop at these walls.',arrow:'Drag to draw a directional arrow.',draw:'Drag to sketch freely on the map.'};document.getElementById('hint').textContent=tips[t]||'';draw()}
+function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));let tips={select:'Drag agents and utility markers. Select an agent, then rotate its vision cone.',agent:'Click to place the selected agent portrait.',ability:'Choose an ability, then click to place its visual marker. Smoke abilities appear as team-coloured cloud zones.',wall:'Click two points to place a wall; vision rays are clipped at the wall segments you draw.',arrow:'Drag to draw a directional arrow.',draw:'Drag to sketch freely on the map.'};document.getElementById('hint').textContent=tips[t]||'';draw()}
 document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
 function fit(){if(mapReady){let s=Math.min(960/mapImg.width,720/mapImg.height);let w=mapImg.width*s,h=mapImg.height*s;return{x:(1000-w)/2,y:(760-h)/2,w,h}}return{x:20,y:20,w:960,h:720}}
-function point(e){let r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)*1000/r.width,y=(e.clientY-r.top)*760/r.height;return view==='Defense'?{x:1000-x,y:760-y}:{x,y}}
+function point(e){
+ let r=canvas.getBoundingClientRect(),sx=(e.clientX-r.left)*1000/r.width,sy=(e.clientY-r.top)*760/r.height;
+ // Convert screen coordinates back into the board's unrotated coordinate space.
+ let a=-viewRotation(),dx=sx-500,dy=sy-380,c=Math.cos(a),sn=Math.sin(a);
+ return {x:500+dx*c-dy*sn,y:380+dx*sn+dy*c};
+}
 function inside(p){let r=fit();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function hit(p){for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<24)return{type:'agent',i};for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<20)return{type:'ability',i};return null}
 function cross(a,b,c,d){let den=(b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x);if(Math.abs(den)<.0001)return null;let t=((c.x-a.x)*(d.y-c.y)-(c.y-a.y)*(d.x-c.x))/den;let u=((c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x))/den;if(t>0&&t<=1&&u>=0&&u<=1)return{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y),t};return null}
 function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(h&&(!best||h.t<best.t))best=h});return best}
-function cone(a){let color=a.side==='Attack'?'rgba(255,70,85,.20)':'rgba(85,168,255,.20)',edge=a.side==='Attack'?'rgba(255,90,105,.45)':'rgba(85,168,255,.45)';let start=a.angle-Math.PI/6,end=a.angle+Math.PI/6;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=48;i++){let ang=start+(end-start)*i/48;let far={x:a.x+Math.cos(ang)*1200,y:a.y+Math.sin(ang)*1200};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1.5;ctx.stroke()}
+function cone(a){
+ const color=a.side==='Attack'?'rgba(255,70,85,.17)':'rgba(85,168,255,.17)',edge=a.side==='Attack'?'rgba(255,90,105,.42)':'rgba(85,168,255,.42)';
+ const start=a.angle-Math.PI/6,end=a.angle+Math.PI/6,range=440,angles=[];
+ // Dense base rays plus rays just either side of every wall endpoint prevent light leaking through corners.
+ for(let i=0;i<=180;i++)angles.push(start+(end-start)*i/180);
+ for(const w of walls)for(const p of [w.a,w.b]){const ang=Math.atan2(p.y-a.y,p.x-a.x);for(const off of [-0.0015,0,0.0015]){const q=ang+off;if(q>=start&&q<=end)angles.push(q)}}
+ angles.sort((x,y)=>x-y);ctx.beginPath();ctx.moveTo(a.x,a.y);
+ for(const ang of angles){const far={x:a.x+Math.cos(ang)*range,y:a.y+Math.sin(ang)*range};const hitPoint=rayHit(a,far);let p=hitPoint||far;
+ // Clip the far end to the board bounds.
+ if(!hitPoint){let t=1,dx=far.x-a.x,dy=far.y-a.y;if(dx>0)t=Math.min(t,(999-a.x)/dx);if(dx<0)t=Math.min(t,(1-a.x)/dx);if(dy>0)t=Math.min(t,(759-a.y)/dy);if(dy<0)t=Math.min(t,(1-a.y)/dy);p={x:a.x+dx*t,y:a.y+dy*t}}
+ ctx.lineTo(p.x,p.y)}
+ ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1.25;ctx.stroke();
+}
 function drawAgent(a){let im=images[(a.name||'').toLowerCase()];ctx.save();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.clip();if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,a.x-19,a.y-19,38,38);else{ctx.fillStyle='#263448';ctx.fillRect(a.x-19,a.y-19,38,38);ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4)}ctx.restore();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.strokeStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name,a.x,a.y+34)}
 function abilityGlyph(name){let n=(name||'').toLowerCase();if(/smoke|cloud|dark cover|nebula|veil|screen/.test(n))return '☁';if(/flash|blind|dizzy|reveal|recon|haunt|spycam/.test(n))return '◉';if(/wall|barrier|orbital|molly|incendiary|fire|snake bite|aftershock/.test(n))return '▰';if(/dash|teleport|gatecrash|satchel|updraft/.test(n))return '➤';if(/heal|resurrect|revive/.test(n))return '✚';return '✦'}
 function drawSmoke(a){
@@ -476,8 +549,8 @@ function drawAbility(a){let smoke=/smoke|cloud|dark cover|nebula|veil|screen/.te
  let pulse=3+Math.sin(anim/5+a.phase)*4,attack=a.side==='Attack',color=attack?'#ff4655':'#55a8ff';ctx.strokeStyle=attack?'rgba(255,70,85,.7)':'rgba(85,168,255,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,15+pulse,0,Math.PI*2);ctx.stroke();ctx.fillStyle=color;ctx.beginPath();ctx.arc(a.x,a.y,14,0,Math.PI*2);ctx.fill();let iconUrl=(cfg.abilityIcons?.[a.agent]||{})[a.ability],icon=abilityIconImages[iconUrl];if(icon&&icon.complete&&icon.naturalWidth)ctx.drawImage(icon,a.x-10,a.y-10,20,20);else{ctx.fillStyle='#fff';ctx.font='bold 16px Arial';ctx.textAlign='center';ctx.fillText(abilityGlyph(a.ability),a.x,a.y+5)}ctx.font='11px Arial';ctx.fillText(a.agent+' · '+a.ability,a.x,a.y+31)}
 function draw(){
  ctx.clearRect(0,0,1000,760);ctx.fillStyle='#111923';ctx.fillRect(0,0,1000,760);
- // Defender view is a true 180-degree tactical-board rotation, not just a label change.
- ctx.save();if(view==='Defense'){ctx.translate(1000,760);ctx.rotate(Math.PI)}
+ // Rotate the complete tactical board so the selected team's spawn edge faces the bottom.
+ ctx.save();ctx.translate(500,380);ctx.rotate(viewRotation());ctx.translate(-500,-380);
  let r=fit();if(mapReady)ctx.drawImage(mapImg,r.x,r.y,r.w,r.h);else{ctx.fillStyle='#202b39';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeStyle='#39485b';for(let x=r.x;x<r.x+r.w;x+=48){ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x,r.y+r.h);ctx.stroke()}for(let y=r.y;y<r.y+r.h;y+=48){ctx.beginPath();ctx.moveTo(r.x,y);ctx.lineTo(r.x+r.w,y);ctx.stroke()}ctx.fillStyle='#d5dce7';ctx.font='bold 24px Arial';ctx.textAlign='center';ctx.fillText(cfg.mapName+' · map image unavailable',500,370)}
  agents.forEach(cone);
  walls.forEach(w=>{ctx.strokeStyle='#f6c66b';ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(w.a.x,w.a.y);ctx.lineTo(w.b.x,w.b.y);ctx.stroke();ctx.strokeStyle='#4c3820';ctx.lineWidth=2;ctx.stroke()});
@@ -486,9 +559,9 @@ function draw(){
  abilities.forEach(drawAbility);agents.forEach(drawAgent);if(pending){ctx.fillStyle='#ffcf70';ctx.beginPath();ctx.arc(pending.x,pending.y,5,0,Math.PI*2);ctx.fill()}
  ctx.restore();
  ctx.fillStyle=view==='Attack'?'rgba(255,70,85,.13)':'rgba(85,168,255,.13)';ctx.fillRect(0,0,1000,30);ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='left';ctx.fillText(view==='Attack'?'⚔ ATTACKER PERSPECTIVE':'🛡 DEFENDER PERSPECTIVE',18,20);
- try{localStorage.setItem(key,JSON.stringify({agents,abilities,walls,arrows,strokes}))}catch(e){}
+ try{localStorage.setItem(key,JSON.stringify({agents,abilities,walls,arrows,strokes,attackerSpawnEdge:attackSpawnEdge.value,defenderSpawnEdge:defenseSpawnEdge.value}))}catch(e){}
 }
-try{let s=JSON.parse(localStorage.getItem(key)||'null');if(s){agents=s.agents||[];abilities=s.abilities||[];walls=s.walls||[];arrows=s.arrows||[];strokes=s.strokes||[]}}catch(e){}
+try{let s=JSON.parse(localStorage.getItem(key)||'null');if(s){agents=s.agents||[];abilities=s.abilities||[];walls=s.walls||[];arrows=s.arrows||[];strokes=s.strokes||[];if(s.attackerSpawnEdge)attackSpawnEdge.value=s.attackerSpawnEdge;if(s.defenderSpawnEdge)defenseSpawnEdge.value=s.defenderSpawnEdge}}catch(e){}
 canvas.addEventListener('pointerdown',e=>{let p=point(e);if(!inside(p))return;
 if(tool==='select'){let h=hit(p);if(h){selected=h.type==='agent'?agents[h.i]:null;drag={...h};snap();canvas.setPointerCapture(e.pointerId)}return}
 if(tool==='agent'){snap();agents.push({name:cfgAgent,side:sideSelect.value,x:p.x,y:p.y,angle:-Math.PI/2});selected=agents[agents.length-1];draw();return}
@@ -502,7 +575,7 @@ document.getElementById('rotateAgent').onclick=()=>{if(selected){selected.angle=
 document.getElementById('undo').onclick=restore;document.getElementById('clear').onclick=()=>{snap();agents=[];abilities=[];walls=[];arrows=[];strokes=[];selected=null;draw()};
 function setZoom(v){zoom=Math.max(.65,Math.min(2.2,v));canvas.style.width=(100*zoom)+'%';canvas.style.maxWidth='none';stage.style.width=(100*zoom)+'%';document.getElementById('hint').textContent='Zoom '+Math.round(zoom*100)+'% · scroll the map area to pan.'}
 document.getElementById('zoomIn').onclick=()=>setZoom(zoom+.15);document.getElementById('zoomOut').onclick=()=>setZoom(zoom-.15);document.getElementById('resetZoom').onclick=()=>{setZoom(1);viewport.scrollTo(0,0)};
-document.getElementById('export').onclick=()=>{let data={map:cfg.mapName,view,exportedAt:new Date().toISOString(),agents,abilities,walls,arrows,drawings:strokes,notice:'Vision cones are a 2D tactical approximation. They stop at wall segments drawn by the user; official game collision geometry is not embedded.'};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href)};
+document.getElementById('export').onclick=()=>{let data={map:cfg.mapName,view,exportedAt:new Date().toISOString(),agents,abilities,walls,arrows,drawings:strokes,attackerSpawnEdge:attackSpawnEdge.value,defenderSpawnEdge:defenseSpawnEdge.value,notice:'POV rotation aligns the manually selected spawn edge with the bottom of the board. Vision cones are a 2D tactical approximation and are clipped by wall segments drawn by the user; official game collision geometry is not embedded.'};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href)};
 function animate(){anim++;if(abilities.length)draw();requestAnimationFrame(animate)}draw();animate();
 </script></body></html>"""
     html = html.replace("__PAYLOAD__", payload_json)
@@ -1035,7 +1108,10 @@ elif page == "Agents":
                 for idx, ability in enumerate(abilities):
                     with ability_cols[idx % len(ability_cols)]:
                         st.markdown(f"**{ability.get('name', 'Ability')}**")
-                        st.caption(ability.get("description") or "Description unavailable.")
+                        st.markdown(
+                            format_ability_description(ability.get("description") or ""),
+                            unsafe_allow_html=True,
+                        )
             else:
                 st.info("Ability information could not be loaded. Competitive statistics remain available.")
 
