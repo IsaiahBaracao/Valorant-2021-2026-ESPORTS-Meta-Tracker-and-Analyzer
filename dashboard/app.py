@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -61,6 +62,16 @@ st.markdown(
     [data-testid="stSidebar"] {
         background: #10151e;
         border-right: 1px solid #283140;
+    }
+    [data-testid="stSidebar"] > div:first-child {
+        height: 100vh;
+        overflow-y: auto !important;
+        scrollbar-width: thin;
+        scrollbar-color: #596579 #10151e;
+    }
+    [data-testid="stSidebar"] > div:first-child::-webkit-scrollbar { width: 8px; }
+    [data-testid="stSidebar"] > div:first-child::-webkit-scrollbar-thumb {
+        background: #596579; border-radius: 8px;
     }
     /* Keep Streamlit's generated multipage navigation out of the filter sidebar.
        The app's own icon navigation is rendered across the top of the page. */
@@ -348,15 +359,18 @@ def load_map_minimaps():
     return minimaps
 
 
+
 def render_strategy_board(map_name: str, map_image: str | None,
                           agent_options: list[str],
-                          agent_abilities: dict[str, list[str]]):
-    """Interactive tactical board. LOS checks use user-drawn 2D blockers."""
+                          agent_abilities: dict[str, list[str]],
+                          agent_images: dict[str, str] | None = None):
+    """Interactive tactical board with agent portraits, team vision cones and drawing tools."""
     payload = {
         "mapName": map_name,
         "mapImage": map_image or "",
         "agentOptions": agent_options,
         "agentAbilities": agent_abilities,
+        "agentImages": agent_images or {},
         "agentName": agent_options[0] if agent_options else "Agent",
         "agentSide": "Attack",
         "abilityName": (agent_abilities.get(agent_options[0], ["Utility marker"])[0]
@@ -366,180 +380,105 @@ def render_strategy_board(map_name: str, map_image: str | None,
     html = r"""<!doctype html>
 <html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#edf1f7;font:13px Inter,Arial,sans-serif}
-.shell{border:1px solid #303a49;border-radius:13px;overflow:hidden;background:#10151e}
-.toolbar{display:flex;flex-wrap:wrap;gap:7px;padding:11px;background:#141a24;border-bottom:1px solid #303a49;align-items:center}
-.tool{border:1px solid #3a4658;background:#1a2230;color:#e8edf5;border-radius:7px;padding:8px 11px;cursor:pointer;font-weight:650}
-.tool.active{border-color:#ff4655;background:#3a2029;color:#fff}
-select{background:#1a2230;color:#edf1f7;border:1px solid #3a4658;border-radius:7px;padding:8px;max-width:180px}
-.tool.danger{border-color:#74414a;color:#ff9aa3}
-.hint{color:#aab4c2;margin-left:auto;font-size:12px}
-.canvas-wrap{padding:10px;background:#0d121a}
-canvas{display:block;width:100%;height:auto;max-height:720px;object-fit:contain;background:#111923;border:1px solid #354152;border-radius:8px;touch-action:none}
-.legend{display:flex;gap:16px;flex-wrap:wrap;padding:9px 12px;color:#aeb8c7;font-size:12px;border-top:1px solid #303a49}
+.shell{border:1px solid #303a49;border-radius:14px;overflow:hidden;background:#10151e}
+.toolbar{display:flex;flex-wrap:wrap;gap:7px;padding:12px;background:linear-gradient(110deg,#192231,#141a24);border-bottom:1px solid #303a49;align-items:center}
+.group{display:flex;gap:6px;align-items:center;padding-right:8px;margin-right:3px;border-right:1px solid #354153}
+.tool{border:1px solid #3a4658;background:#202a39;color:#e8edf5;border-radius:8px;padding:8px 10px;cursor:pointer;font-weight:650}
+.tool:hover{border-color:#ff6975}.tool.active{border-color:#ff4655;background:#51232d;color:#fff}
+select{background:#1a2230;color:#edf1f7;border:1px solid #3a4658;border-radius:8px;padding:8px;max-width:170px}
+.hint{color:#aab4c2;font-size:12px;flex:1;min-width:180px}
+.viewport{height:650px;overflow:auto;padding:12px;background:#0d121a}
+.stage{width:100%;min-width:600px;display:flex;justify-content:center;align-items:flex-start}
+canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;border:1px solid #354152;border-radius:9px;touch-action:none}
+.legend{display:flex;gap:16px;flex-wrap:wrap;padding:10px 13px;color:#aeb8c7;font-size:12px;border-top:1px solid #303a49}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
-</style></head><body>
-<div class="shell">
- <div class="toolbar">
-  <button class="tool active" data-tool="select">↖ Select / move</button>
-  <button class="tool" data-tool="agent">＋ Place agent</button>
-  <button class="tool" data-tool="ability">✦ Place ability</button>
-  <button class="tool" data-tool="wall">╱ Draw LOS blocker</button>
-  <button class="tool" data-tool="los">⌁ Check line of sight</button>
-  <button class="tool danger" id="undo">Undo last</button>
-  <button class="tool danger" id="clear">Clear board</button>
-  <button class="tool" id="export">↓ Export plan JSON</button>
-  <select id="agentSelect" aria-label="Agent"></select>
-  <select id="sideSelect" aria-label="Team side"><option>Attack</option><option>Defense</option></select>
-  <select id="abilitySelect" aria-label="Ability"></select>
-  <span class="hint" id="hint">Select / move: drag markers. Choose a tool to begin.</span>
+</style></head><body><div class="shell">
+<div class="toolbar">
+ <div class="group">
+  <button class="tool active" data-tool="select">↖ Select</button>
+  <button class="tool" data-tool="agent">♟ Agent</button>
+  <button class="tool" data-tool="ability">✦ Ability</button>
  </div>
- <div class="canvas-wrap"><canvas id="board" width="1000" height="760"></canvas></div>
- <div class="legend">
-  <span><i class="dot" style="background:#ff4655"></i>Attack</span>
-  <span><i class="dot" style="background:#55a8ff"></i>Defense</span>
-  <span>✦ Ability marker</span><span>— User-drawn LOS blocker</span>
-  <span>Green ray = clear · Red ray = blocked</span>
+ <div class="group">
+  <button class="tool" data-tool="wall">▰ Wall</button>
+  <button class="tool" data-tool="arrow">➜ Arrow</button>
+  <button class="tool" data-tool="draw">✎ Draw</button>
  </div>
+ <div class="group">
+  <button class="tool" id="zoomOut" title="Zoom out">−</button>
+  <button class="tool" id="zoomIn" title="Zoom in">＋</button>
+  <button class="tool" id="resetZoom" title="Reset zoom">⌂</button>
+ </div>
+ <div class="group">
+  <select id="viewSelect" title="Map perspective"><option value="Attack">⚔ Attacker view</option><option value="Defense">🛡 Defender view</option></select>
+  <select id="agentSelect" title="Choose agent"></select>
+  <select id="sideSelect" title="Team"><option value="Attack">🔴 Attacker</option><option value="Defense">🔵 Defender</option></select>
+  <select id="abilitySelect" title="Choose ability"></select>
+ </div>
+ <button class="tool" id="rotateAgent" title="Rotate selected agent's vision cone">⟳ Rotate cone</button>
+ <button class="tool" id="undo">↶ Undo</button>
+ <button class="tool" id="clear">⌫ Clear</button>
+ <button class="tool" id="export">⇩ Export</button>
+ <span class="hint" id="hint">Choose a tool, then click or drag on the map.</span>
+</div>
+<div class="viewport" id="viewport"><div class="stage" id="stage"><canvas id="board" width="1000" height="760"></canvas></div></div>
+<div class="legend"><span><i class="dot" style="background:#ff4655"></i>Attacker vision</span><span><i class="dot" style="background:#55a8ff"></i>Defender vision</span><span>▰ Walls block vision</span><span>➜ Rotation / movement arrow</span><span>✦ Animated ability marker</span></div>
 </div>
 <script>
 const cfg=__PAYLOAD__;
 const canvas=document.getElementById('board'),ctx=canvas.getContext('2d');
-const mapArea={x:20,y:20,w:960,h:720};
+const viewport=document.getElementById('viewport'),stage=document.getElementById('stage');
 const agentSelect=document.getElementById('agentSelect'),sideSelect=document.getElementById('sideSelect'),abilitySelect=document.getElementById('abilitySelect');
-(cfg.agentOptions||[]).forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;agentSelect.appendChild(o);});
-function refreshAbilityOptions(){const opts=cfg.agentAbilities[cfg.agentName]||['Utility marker'];abilitySelect.innerHTML='';opts.forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;abilitySelect.appendChild(o);});cfg.abilityName=opts[0]||'Utility marker';}
-agentSelect.value=cfg.agentName;refreshAbilityOptions();
-agentSelect.addEventListener('change',()=>{cfg.agentName=agentSelect.value;refreshAbilityOptions();});
-sideSelect.addEventListener('change',()=>{cfg.agentSide=sideSelect.value;});
-abilitySelect.addEventListener('change',()=>{cfg.abilityName=abilitySelect.value;});
-const storageKey='valorant_strategy_'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'_');
-const img=new Image(); let imgReady=false;
-if(cfg.mapImage){img.onload=()=>{imgReady=true;draw()};img.onerror=()=>draw();img.src=cfg.mapImage;}
-let tool='select',agents=[],abilities=[],walls=[],los=[],pending=null,drag=null,undoStack=[];
-function snapshot(){undoStack.push(JSON.stringify({agents,abilities,walls,los}));if(undoStack.length>40)undoStack.shift();}
-function restore(s){const d=JSON.parse(s);agents=d.agents;abilities=d.abilities;walls=d.walls;los=d.los;draw();}
-function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));
- const tips={select:'Drag placed agents and abilities to reposition them.',agent:'Click the map to place '+cfg.agentName+' ('+cfg.agentSide+').',ability:'Click the map to place '+cfg.abilityName+'.',wall:'Click two points to draw a blocker segment for approximate LOS checks.',los:'Click a placed agent, then click a target point to test line of sight.'};
- document.getElementById('hint').textContent=tips[t]||'';draw();}
+(cfg.agentOptions||[]).forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='♟ '+n;agentSelect.appendChild(o)});
+let cfgAgent=cfg.agentName, zoom=1, view='Attack';
+function abilitiesFor(){let a=cfg.agentAbilities[cfgAgent]||['Utility marker'];abilitySelect.innerHTML='';a.forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='✦ '+n;abilitySelect.appendChild(o)})}
+agentSelect.addEventListener('change',()=>{cfgAgent=agentSelect.value;abilitiesFor()});abilitiesFor();
+sideSelect.addEventListener('change',()=>{});document.getElementById('viewSelect').addEventListener('change',e=>{view=e.target.value;sideSelect.value=view;draw()});
+const images={};Object.entries(cfg.agentImages||{}).forEach(([name,url])=>{let im=new Image();im.crossOrigin='anonymous';im.onload=draw;im.src=url;images[name.toLowerCase()]=im});
+const key='valorant_strategy_'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'_');
+const mapImg=new Image();let mapReady=false;if(cfg.mapImage){mapImg.onload=()=>{mapReady=true;draw()};mapImg.src=cfg.mapImage}
+let tool='select',agents=[],abilities=[],walls=[],arrows=[],strokes=[],pending=null,drag=null,undoStack=[],selected=null,anim=0;
+function snap(){undoStack.push(JSON.stringify({agents,abilities,walls,arrows,strokes}));if(undoStack.length>50)undoStack.shift()}
+function restore(){if(!undoStack.length)return;let d=JSON.parse(undoStack.pop());({agents,abilities,walls,arrows,strokes}=d);draw()}
+function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));let tips={select:'Drag agents and utility markers. Select an agent, then rotate its vision cone.',agent:'Click to place the selected agent portrait.',ability:'Click to place an animated ability marker.',wall:'Click two points to place a wall; vision cones stop at these walls.',arrow:'Drag to draw a directional arrow.',draw:'Drag to sketch freely on the map.'};document.getElementById('hint').textContent=tips[t]||'';draw()}
 document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
-function fitImage(){if(imgReady){let r=Math.min(mapArea.w/img.width,mapArea.h/img.height);let w=img.width*r,h=img.height*r;return{x:mapArea.x+(mapArea.w-w)/2,y:mapArea.y+(mapArea.h-h)/2,w,h};}return mapArea;}
-function point(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};}
-function inside(p){let r=fitImage();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h;}
-function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
-function hit(p){for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<18)return{type:'ability',i};for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<22)return{type:'agent',i};return null;}
-function intersect(a,b,c,d){const cross=(p1,p2,p3)=>(p2.x-p1.x)*(p3.y-p1.y)-(p2.y-p1.y)*(p3.x-p1.x);
- const d1=cross(a,b,c),d2=cross(a,b,d),d3=cross(c,d,a),d4=cross(c,d,b);return ((d1>0&&d2<0)||(d1<0&&d2>0))&&((d3>0&&d4<0)||(d3<0&&d4>0));}
-function losBlocked(a,b){return walls.some(w=>intersect(a,b,w.a,w.b));}
-function draw(){
- ctx.clearRect(0,0,1000,760);ctx.fillStyle='#111923';ctx.fillRect(0,0,1000,760);
- const r=fitImage();if(imgReady)ctx.drawImage(img,r.x,r.y,r.w,r.h);else{
-  ctx.fillStyle='#202b39';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeStyle='#39485b';ctx.lineWidth=2;
-  for(let x=r.x;x<r.x+r.w;x+=48){ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x,r.y+r.h);ctx.stroke();}
-  for(let y=r.y;y<r.y+r.h;y+=48){ctx.beginPath();ctx.moveTo(r.x,y);ctx.lineTo(r.x+r.w,y);ctx.stroke();}
-  ctx.fillStyle='#d5dce7';ctx.font='bold 24px Arial';ctx.textAlign='center';ctx.fillText(cfg.mapName+' · map image unavailable',500,370);
- }
- // blockers
- walls.forEach(w=>{ctx.strokeStyle='#ffca70';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(w.a.x,w.a.y);ctx.lineTo(w.b.x,w.b.y);ctx.stroke();ctx.strokeStyle='#392b1b';ctx.lineWidth=2;ctx.stroke();});
- // LOS rays
- los.forEach(l=>{ctx.strokeStyle=l.blocked?'#ff4655':'#55d69e';ctx.lineWidth=3;ctx.setLineDash([9,6]);ctx.beginPath();ctx.moveTo(l.a.x,l.a.y);ctx.lineTo(l.b.x,l.b.y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=l.blocked?'#ff7c86':'#69e5ae';ctx.font='bold 14px Arial';ctx.fillText(l.blocked?'BLOCKED':'CLEAR',(l.a.x+l.b.x)/2,(l.a.y+l.b.y)/2-9);});
- // abilities
- abilities.forEach(a=>{ctx.fillStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,13,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillText('✦',a.x,a.y+5);ctx.font='11px Arial';ctx.fillText(a.agent+' · '+a.ability,a.x,a.y+29);});
- // agents
- agents.forEach(a=>{ctx.fillStyle=a.side==='Attack'?'#ff4655':'#248bd8';ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(a.x,a.y,17,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4);ctx.font='12px Arial';ctx.fillText(a.name+' · '+a.side,a.x,a.y+31);});
- if(pending){ctx.fillStyle='#ffca70';ctx.beginPath();ctx.arc(pending.x,pending.y,5,0,Math.PI*2);ctx.fill();}
- ctx.textAlign='left';
- try{localStorage.setItem(storageKey,JSON.stringify({agents,abilities,walls,los}));}catch(e){}
-}
-try{const saved=JSON.parse(localStorage.getItem(storageKey)||'null');if(saved){agents=saved.agents||[];abilities=saved.abilities||[];walls=saved.walls||[];los=saved.los||[];}}catch(e){}
-canvas.addEventListener('pointerdown',e=>{const p=point(e);if(!inside(p))return;
- if(tool==='select'){let h=hit(p);if(h){drag={...h};snapshot();canvas.setPointerCapture(e.pointerId);}return;}
- if(tool==='agent'){snapshot();agents.push({name:cfg.agentName,side:cfg.agentSide,x:p.x,y:p.y});draw();return;}
- if(tool==='ability'){snapshot();abilities.push({agent:cfg.agentName,ability:cfg.abilityName,side:cfg.agentSide,x:p.x,y:p.y});draw();return;}
- if(tool==='wall'){if(!pending){pending=p;draw();}else{snapshot();walls.push({a:pending,b:p});pending=null;draw();}return;}
- if(tool==='los'){if(!pending){let h=hit(p);if(h&&h.type==='agent'){pending={x:agents[h.i].x,y:agents[h.i].y};document.getElementById('hint').textContent='Now click the target point to test LOS.';}else{document.getElementById('hint').textContent='Select an agent marker first.';}draw();}else{snapshot();let blocked=losBlocked(pending,p);los.push({a:pending,b:p,blocked});pending=null;setTool('los');document.getElementById('hint').textContent=blocked?'BLOCKED: a drawn blocker crosses this ray.':'CLEAR: no drawn blocker crosses this ray.';draw();}return;}
-});
-canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=point(e);const arr=drag.type==='agent'?agents:abilities;arr[drag.i].x=p.x;arr[drag.i].y=p.y;draw();});
-canvas.addEventListener('pointerup',()=>{drag=null;});
-document.getElementById('undo').onclick=()=>{if(undoStack.length)restore(undoStack.pop());};
-document.getElementById('clear').onclick=()=>{snapshot();agents=[];abilities=[];walls=[];los=[];pending=null;draw();};
-document.getElementById('export').onclick=()=>{const data={map:cfg.mapName,exportedAt:new Date().toISOString(),agents,abilities,walls,lineOfSightChecks:los,notice:'LOS checks are approximate 2D checks against user-drawn blockers only; they do not include game collision geometry, elevation, or smoke.'};
- const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href);};
-draw();
+function fit(){if(mapReady){let s=Math.min(960/mapImg.width,720/mapImg.height);let w=mapImg.width*s,h=mapImg.height*s;return{x:(1000-w)/2,y:(760-h)/2,w,h}}return{x:20,y:20,w:960,h:720}}
+function point(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*1000/r.width,y:(e.clientY-r.top)*760/r.height}}
+function inside(p){let r=fit();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function hit(p){for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<24)return{type:'agent',i};for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<20)return{type:'ability',i};return null}
+function cross(a,b,c,d){let den=(b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x);if(Math.abs(den)<.0001)return null;let t=((c.x-a.x)*(d.y-c.y)-(c.y-a.y)*(d.x-c.x))/den;let u=((c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x))/den;if(t>0&&t<1&&u>=0&&u<=1)return{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y),t};return null}
+function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(h&&(!best||h.t<best.t))best=h});return best}
+function cone(a){let color=a.side==='Attack'?'rgba(255,70,85,.20)':'rgba(85,168,255,.20)',edge=a.side==='Attack'?'rgba(255,90,105,.45)':'rgba(85,168,255,.45)';let start=a.angle-Math.PI/6,end=a.angle+Math.PI/6;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=48;i++){let ang=start+(end-start)*i/48;let far={x:a.x+Math.cos(ang)*260,y:a.y+Math.sin(ang)*260};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1.5;ctx.stroke()}
+function drawAgent(a){let im=images[(a.name||'').toLowerCase()];ctx.save();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.clip();if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,a.x-19,a.y-19,38,38);else{ctx.fillStyle='#263448';ctx.fillRect(a.x-19,a.y-19,38,38);ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4)}ctx.restore();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.strokeStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name,a.x,a.y+34)}
+function draw(){ctx.clearRect(0,0,1000,760);ctx.fillStyle='#111923';ctx.fillRect(0,0,1000,760);let r=fit();if(mapReady)ctx.drawImage(mapImg,r.x,r.y,r.w,r.h);else{ctx.fillStyle='#202b39';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeStyle='#39485b';for(let x=r.x;x<r.x+r.w;x+=48){ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x,r.y+r.h);ctx.stroke()}for(let y=r.y;y<r.y+r.h;y+=48){ctx.beginPath();ctx.moveTo(r.x,y);ctx.lineTo(r.x+r.w,y);ctx.stroke()}ctx.fillStyle='#d5dce7';ctx.font='bold 24px Arial';ctx.textAlign='center';ctx.fillText(cfg.mapName+' · map image unavailable',500,370)}
+ctx.fillStyle=view==='Attack'?'rgba(255,70,85,.13)':'rgba(85,168,255,.13)';ctx.fillRect(0,0,1000,30);ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='left';ctx.fillText(view==='Attack'?'⚔ ATTACKER PERSPECTIVE':'🛡 DEFENDER PERSPECTIVE',18,20);
+agents.forEach(cone);
+walls.forEach(w=>{ctx.strokeStyle='#f6c66b';ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(w.a.x,w.a.y);ctx.lineTo(w.b.x,w.b.y);ctx.stroke();ctx.strokeStyle='#4c3820';ctx.lineWidth=2;ctx.stroke()});
+arrows.forEach(a=>{ctx.strokeStyle='#f4f6fa';ctx.fillStyle='#f4f6fa';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(a.a.x,a.a.y);ctx.lineTo(a.b.x,a.b.y);ctx.stroke();let ang=Math.atan2(a.b.y-a.a.y,a.b.x-a.a.x);ctx.beginPath();ctx.moveTo(a.b.x,a.b.y);ctx.lineTo(a.b.x-16*Math.cos(ang-.45),a.b.y-16*Math.sin(ang-.45));ctx.lineTo(a.b.x-16*Math.cos(ang+.45),a.b.y-16*Math.sin(ang+.45));ctx.closePath();ctx.fill()});
+strokes.forEach(s=>{ctx.strokeStyle=s.color;ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();s.points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke()});
+abilities.forEach(a=>{let pulse=3+Math.sin(anim/5+a.phase)*4;ctx.strokeStyle=a.side==='Attack'?'rgba(255,70,85,.7)':'rgba(85,168,255,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,13+pulse,0,Math.PI*2);ctx.stroke();ctx.fillStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.beginPath();ctx.arc(a.x,a.y,12,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillText('✦',a.x,a.y+5);ctx.font='11px Arial';ctx.fillText(a.agent+' · '+a.ability,a.x,a.y+29)});
+agents.forEach(drawAgent);if(pending){ctx.fillStyle='#ffcf70';ctx.beginPath();ctx.arc(pending.x,pending.y,5,0,Math.PI*2);ctx.fill()}
+try{localStorage.setItem(key,JSON.stringify({agents,abilities,walls,arrows,strokes}))}catch(e){}}
+try{let s=JSON.parse(localStorage.getItem(key)||'null');if(s){agents=s.agents||[];abilities=s.abilities||[];walls=s.walls||[];arrows=s.arrows||[];strokes=s.strokes||[]}}catch(e){}
+canvas.addEventListener('pointerdown',e=>{let p=point(e);if(!inside(p))return;
+if(tool==='select'){let h=hit(p);if(h){selected=h.type==='agent'?agents[h.i]:null;drag={...h};snap();canvas.setPointerCapture(e.pointerId)}return}
+if(tool==='agent'){snap();agents.push({name:cfgAgent,side:sideSelect.value,x:p.x,y:p.y,angle:-Math.PI/2});selected=agents[agents.length-1];draw();return}
+if(tool==='ability'){snap();abilities.push({agent:cfgAgent,ability:abilitySelect.value,side:sideSelect.value,x:p.x,y:p.y,phase:Math.random()*6});draw();return}
+if(tool==='wall'){if(!pending){pending=p;draw()}else{snap();walls.push({a:pending,b:p});pending=null;draw()}return}
+if(tool==='arrow'){pending=p;drag={type:'arrow',start:p};canvas.setPointerCapture(e.pointerId);return}
+if(tool==='draw'){snap();strokes.push({color:sideSelect.value==='Attack'?'#ff6975':'#6ebaff',points:[p]});drag={type:'draw',i:strokes.length-1};canvas.setPointerCapture(e.pointerId);return}});
+canvas.addEventListener('pointermove',e=>{let p=point(e);if(!drag)return;if(drag.type==='agent'||drag.type==='ability'){let a=(drag.type==='agent'?agents:abilities)[drag.i];a.x=p.x;a.y=p.y;draw()}else if(drag.type==='arrow'){draw();ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(drag.start.x,drag.start.y);ctx.lineTo(p.x,p.y);ctx.stroke()}else if(drag.type==='draw'){strokes[drag.i].points.push(p);draw()}});
+canvas.addEventListener('pointerup',e=>{if(drag&&drag.type==='arrow'){let p=point(e);snap();arrows.push({a:drag.start,b:p});draw()}drag=null});
+document.getElementById('rotateAgent').onclick=()=>{if(selected){selected.angle=(selected.angle||0)+Math.PI/12;draw()}else document.getElementById('hint').textContent='Select an agent marker first, then rotate its cone.'};
+document.getElementById('undo').onclick=restore;document.getElementById('clear').onclick=()=>{snap();agents=[];abilities=[];walls=[];arrows=[];strokes=[];selected=null;draw()};
+function setZoom(v){zoom=Math.max(.65,Math.min(2.2,v));canvas.style.width=(100*zoom)+'%';canvas.style.maxWidth='none';stage.style.width=(100*zoom)+'%';document.getElementById('hint').textContent='Zoom '+Math.round(zoom*100)+'% · scroll the map area to pan.'}
+document.getElementById('zoomIn').onclick=()=>setZoom(zoom+.15);document.getElementById('zoomOut').onclick=()=>setZoom(zoom-.15);document.getElementById('resetZoom').onclick=()=>{setZoom(1);viewport.scrollTo(0,0)};
+document.getElementById('export').onclick=()=>{let data={map:cfg.mapName,view,exportedAt:new Date().toISOString(),agents,abilities,walls,arrows,drawings:strokes,notice:'Vision cones are a 2D tactical approximation. They stop at wall segments drawn by the user; official game collision geometry is not embedded.'};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href)};
+function animate(){anim++;if(abilities.length)draw();requestAnimationFrame(animate)}draw();animate();
 </script></body></html>"""
     html = html.replace("__PAYLOAD__", payload_json)
-    components.html(html, height=850, scrolling=False)
-
-
-def render_economy_planner(agent_options: list[str]):
-    st.markdown("### 💰 Round economy planner")
-    st.caption(
-        "Build a five-player buy plan. Starting credits, weapon costs, armor, and utility "
-        "allowances are editable planning inputs; utility prices vary by agent and purchase."
-    )
-    presets = {
-        "Pistol · 800 credits": (800, "Classic", "Light", 400),
-        "Eco · 1,000 credits": (1000, "Sheriff", "None", 200),
-        "Half buy · 2,400 credits": (2400, "Spectre", "Light", 400),
-        "Full buy · 4,500 credits": (4500, "Vandal", "Heavy", 600),
-        "Custom": (4500, "Vandal", "Heavy", 600),
-    }
-    preset = st.selectbox("Round preset", list(presets), key="planner_econ_preset")
-    credits, weapon, shield, utility = presets[preset]
-    weapon_costs = {
-        "Classic": 0, "Ghost": 500, "Sheriff": 800, "Frenzy": 450,
-        "Shorty": 300, "Stinger": 1100, "Spectre": 1600, "Bucky": 850,
-        "Judge": 1850, "Bulldog": 2050, "Guardian": 2250, "Phantom": 2900,
-        "Vandal": 2900, "Marshal": 950, "Outlaw": 2400, "Operator": 4700,
-        "Ares": 1600, "Odin": 3200,
-    }
-    shield_costs = {"None": 0, "Light": 400, "Heavy": 1000}
-    defaults = pd.DataFrame([
-        {"Player": f"Player {i+1}", "Agent": "—", "Credits": credits,
-         "Weapon": weapon, "Shield": shield, "Utility budget": utility}
-        for i in range(5)
-    ])
-    edited = st.data_editor(
-        defaults,
-        key=f"planner_economy_{preset}",
-        hide_index=True,
-        use_container_width=True,
-        num_rows="fixed",
-        column_config={
-            "Player": st.column_config.TextColumn("Player", disabled=True),
-            "Agent": st.column_config.SelectboxColumn("Agent", options=["—"] + agent_options),
-            "Credits": st.column_config.NumberColumn("Available credits", min_value=0, max_value=10000, step=50),
-            "Weapon": st.column_config.SelectboxColumn("Weapon", options=list(weapon_costs)),
-            "Shield": st.column_config.SelectboxColumn("Armor", options=list(shield_costs)),
-            "Utility budget": st.column_config.NumberColumn("Utility budget", min_value=0, max_value=5000, step=50),
-        },
-    )
-    plan = edited.copy()
-    plan["Weapon cost"] = plan["Weapon"].map(weapon_costs).fillna(0)
-    plan["Armor cost"] = plan["Shield"].map(shield_costs).fillna(0)
-    plan["Total spend"] = plan["Weapon cost"] + plan["Armor cost"] + pd.to_numeric(plan["Utility budget"], errors="coerce").fillna(0)
-    plan["Remaining"] = pd.to_numeric(plan["Credits"], errors="coerce").fillna(0) - plan["Total spend"]
-    total_credits = int(pd.to_numeric(plan["Credits"], errors="coerce").fillna(0).sum())
-    total_spend = int(plan["Total spend"].sum())
-    total_remaining = total_credits - total_spend
-    c1, c2, c3 = st.columns(3)
-    c1.metric("TEAM CREDITS", f"{total_credits:,}")
-    c2.metric("TEAM SPEND", f"{total_spend:,}")
-    c3.metric("TEAM REMAINING", f"{total_remaining:,}", delta=f"{total_remaining:,} credits")
-    display = plan[["Player", "Agent", "Weapon", "Weapon cost", "Shield", "Armor cost", "Utility budget", "Total spend", "Remaining"]]
-    st.dataframe(display, hide_index=True, use_container_width=True)
-    over = plan[plan["Remaining"] < 0]
-    if not over.empty:
-        st.error("Over budget: " + ", ".join(over["Player"].astype(str).tolist()))
-    else:
-        st.success("Every player is within their entered credit budget.")
-    st.caption(
-        "Preset credits are editable scenario baselines, not a live in-game credit prediction. "
-        "Weapon and armor prices are included as planning defaults; verify prices against the current patch."
-    )
-    csv = plan.to_csv(index=False).encode("utf-8")
-    st.download_button("Download economy plan (CSV)", csv, file_name="valorant-economy-plan.csv", mime="text/csv")
-
-
+    components.html(html, height=820, scrolling=False)
 
 def numeric_columns(data: pd.DataFrame) -> pd.DataFrame:
     data = data.copy()
@@ -1433,15 +1372,15 @@ elif page == "Maps":
 elif page == "Planner":
     heading(
         "TACTICAL WORKSPACE",
-        "Strategy & economy planner",
-        "Build map setups, position agents and utility, test approximate lines of sight, and plan the round buy.",
+        "Strategy planner",
+        "Build executes, defensive setups, utility lineups and rotations on an interactive map.",
     )
     st.markdown(
         """
         <div class="hero" style="margin-top:0">
-          <div class="eyebrow">PLAN THE EXECUTE • CONTROL THE SPACE • MANAGE THE BUY</div>
+          <div class="eyebrow">PLAN THE EXECUTE • CONTROL THE SPACE</div>
           <div class="hero-title" style="font-size:2.05rem">Your team's tactical whiteboard.</div>
-          <div class="hero-sub">Choose a map, place your lineup and utility, sketch sight blockers, and export the setup to share with teammates.</div>
+          <div class="hero-sub">Place agent portraits, visualize team vision, mark walls, animate utility, and draw plans directly on the minimap.</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1452,7 +1391,7 @@ elif page == "Planner":
     if planner_maps:
         top_map = "Ascent" if "Ascent" in planner_maps else planner_maps[0]
         chosen_map = st.selectbox(
-            "Choose tactical map",
+            "🗺️ Choose tactical map",
             planner_maps,
             index=planner_maps.index(top_map),
             key="planner_map_select",
@@ -1470,18 +1409,14 @@ elif page == "Planner":
         details = agent_details.get(agent_name.casefold(), {})
         names = [item.get("name") for item in details.get("abilities", []) if item.get("name")]
         agent_abilities[agent_name] = names or ["Utility marker"]
-    st.caption("Choose the agent, side, and ability directly in the board toolbar. Board edits persist in this browser while you adjust the economy worksheet.")
+    st.caption("Use the board toolbar to choose agents, team side, map perspective, abilities, and drawing tools. Your setup is saved in this browser for each map.")
     minimap_url = map_minimaps.get(chosen_map.casefold())
     if not minimap_url:
         st.warning("The official map radar image could not be loaded. The board will use a grid fallback; check your internet connection.")
-    render_strategy_board(chosen_map, minimap_url or "", agent_options, agent_abilities)
-    st.info(
-        "Line of sight is an approximate 2D planning aid: draw blocker segments yourself, "
-        "then test a ray from a placed agent to a target point. It does not know the game's "
-        "full collision geometry, elevation, destructible objects, or smoke volumes."
+    render_strategy_board(
+        chosen_map, minimap_url or "", agent_options, agent_abilities, agent_images
     )
-    st.divider()
-    render_economy_planner(agent_options)
+    st.caption("Vision is a 2D tactical approximation: cones are clipped by wall segments you draw on the board. The website does not contain Riot's complete in-game collision geometry or elevation data.")
 
 
 elif page == "Data & Guide":
