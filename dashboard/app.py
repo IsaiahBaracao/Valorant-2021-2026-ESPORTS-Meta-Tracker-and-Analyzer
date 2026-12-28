@@ -325,6 +325,7 @@ def load_agent_details():
                 {
                     "name": ability.get("displayName"),
                     "description": ability.get("description"),
+                    "icon": ability.get("displayIcon") or ability.get("slot") or "",
                 }
                 for ability in item.get("abilities", [])
                 if ability.get("displayName")
@@ -363,7 +364,8 @@ def load_map_minimaps():
 def render_strategy_board(map_name: str, map_image: str | None,
                           agent_options: list[str],
                           agent_abilities: dict[str, list[str]],
-                          agent_images: dict[str, str] | None = None):
+                          agent_images: dict[str, str] | None = None,
+                          ability_icons: dict[str, dict[str, str]] | None = None):
     """Interactive tactical board with agent portraits, team vision cones and drawing tools."""
     payload = {
         "mapName": map_name,
@@ -371,6 +373,7 @@ def render_strategy_board(map_name: str, map_image: str | None,
         "agentOptions": agent_options,
         "agentAbilities": agent_abilities,
         "agentImages": agent_images or {},
+        "abilityIcons": ability_icons or {},
         "agentName": agent_options[0] if agent_options else "Agent",
         "agentSide": "Attack",
         "abilityName": (agent_abilities.get(agent_options[0], ["Utility marker"])[0]
@@ -397,7 +400,7 @@ canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;
  <div class="group">
   <button class="tool active" data-tool="select">↖ Select</button>
   <button class="tool" data-tool="agent">♟ Agent</button>
-  <button class="tool" data-tool="ability">✦ Ability</button>
+  <button class="tool" data-tool="ability">☁ Utility / Ability</button>
  </div>
  <div class="group">
   <button class="tool" data-tool="wall">▰ Wall</button>
@@ -413,6 +416,7 @@ canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;
   <select id="viewSelect" title="Map perspective"><option value="Attack">⚔ Attacker view</option><option value="Defense">🛡 Defender view</option></select>
   <select id="agentSelect" title="Choose agent"></select>
   <select id="sideSelect" title="Team"><option value="Attack">🔴 Attacker</option><option value="Defense">🔵 Defender</option></select>
+  <span id="abilityIconPreview" title="Selected ability icon" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid #46556a;border-radius:8px;background:#101722;font-size:19px">✦</span>
   <select id="abilitySelect" title="Choose ability"></select>
  </div>
  <button class="tool" id="rotateAgent" title="Rotate selected agent's vision cone">⟳ Rotate cone</button>
@@ -422,7 +426,7 @@ canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;
  <span class="hint" id="hint">Choose a tool, then click or drag on the map.</span>
 </div>
 <div class="viewport" id="viewport"><div class="stage" id="stage"><canvas id="board" width="1000" height="760"></canvas></div></div>
-<div class="legend"><span><i class="dot" style="background:#ff4655"></i>Attacker vision</span><span><i class="dot" style="background:#55a8ff"></i>Defender vision</span><span>▰ Walls block vision</span><span>➜ Rotation / movement arrow</span><span>✦ Animated ability marker</span></div>
+<div class="legend"><span><i class="dot" style="background:#ff4655"></i>Attacker vision</span><span><i class="dot" style="background:#55a8ff"></i>Defender vision</span><span>▰ Walls block vision</span><span>➜ Rotation / movement arrow</span><span>☁ Smoke cloud · red = attacker / blue = defender</span><span>✦ Ability icon</span></div>
 </div>
 <script>
 const cfg=__PAYLOAD__;
@@ -431,7 +435,11 @@ const viewport=document.getElementById('viewport'),stage=document.getElementById
 const agentSelect=document.getElementById('agentSelect'),sideSelect=document.getElementById('sideSelect'),abilitySelect=document.getElementById('abilitySelect');
 (cfg.agentOptions||[]).forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='♟ '+n;agentSelect.appendChild(o)});
 let cfgAgent=cfg.agentName, zoom=1, view='Attack';
-function abilitiesFor(){let a=cfg.agentAbilities[cfgAgent]||['Utility marker'];abilitySelect.innerHTML='';a.forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='✦ '+n;abilitySelect.appendChild(o)})}
+const abilityIconPreview=document.getElementById('abilityIconPreview'),abilityIconImages={};Object.values(cfg.abilityIcons||{}).forEach(group=>Object.values(group||{}).forEach(url=>{if(typeof url==='string'&&url.startsWith('http')&&!abilityIconImages[url]){let im=new Image();im.onload=()=>{updateAbilityPreview();draw()};im.src=url;abilityIconImages[url]=im}}));
+function selectedAbilityIcon(){return (cfg.abilityIcons?.[cfgAgent]||{})[abilitySelect.value]||''}
+function updateAbilityPreview(){let url=selectedAbilityIcon(),im=abilityIconImages[url];abilityIconPreview.innerHTML='';if(im&&im.complete&&im.naturalWidth){let el=document.createElement('img');el.src=url;el.style='width:28px;height:28px;object-fit:contain';abilityIconPreview.appendChild(el)}else abilityIconPreview.textContent=abilityGlyph(abilitySelect.value)}
+function abilitiesFor(){let a=cfg.agentAbilities[cfgAgent]||['Utility marker'];abilitySelect.innerHTML='';a.forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='✦ '+n;abilitySelect.appendChild(o)});updateAbilityPreview()}
+abilitySelect.addEventListener('change',updateAbilityPreview);
 agentSelect.addEventListener('change',()=>{cfgAgent=agentSelect.value;abilitiesFor()});abilitiesFor();
 sideSelect.addEventListener('change',()=>{});document.getElementById('viewSelect').addEventListener('change',e=>{view=e.target.value;sideSelect.value=view;draw()});
 const images={};Object.entries(cfg.agentImages||{}).forEach(([name,url])=>{let im=new Image();im.crossOrigin='anonymous';im.onload=draw;im.src=url;images[name.toLowerCase()]=im});
@@ -440,26 +448,46 @@ const mapImg=new Image();let mapReady=false;if(cfg.mapImage){mapImg.onload=()=>{
 let tool='select',agents=[],abilities=[],walls=[],arrows=[],strokes=[],pending=null,drag=null,undoStack=[],selected=null,anim=0;
 function snap(){undoStack.push(JSON.stringify({agents,abilities,walls,arrows,strokes}));if(undoStack.length>50)undoStack.shift()}
 function restore(){if(!undoStack.length)return;let d=JSON.parse(undoStack.pop());({agents,abilities,walls,arrows,strokes}=d);draw()}
-function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));let tips={select:'Drag agents and utility markers. Select an agent, then rotate its vision cone.',agent:'Click to place the selected agent portrait.',ability:'Click to place an animated ability marker.',wall:'Click two points to place a wall; vision cones stop at these walls.',arrow:'Drag to draw a directional arrow.',draw:'Drag to sketch freely on the map.'};document.getElementById('hint').textContent=tips[t]||'';draw()}
+function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));let tips={select:'Drag agents and utility markers. Select an agent, then rotate its vision cone.',agent:'Click to place the selected agent portrait.',ability:'Choose an ability, then click to place its visual marker. Smoke abilities appear as team-coloured cloud zones.',wall:'Click two points to place a wall; vision cones stop at these walls.',arrow:'Drag to draw a directional arrow.',draw:'Drag to sketch freely on the map.'};document.getElementById('hint').textContent=tips[t]||'';draw()}
 document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
 function fit(){if(mapReady){let s=Math.min(960/mapImg.width,720/mapImg.height);let w=mapImg.width*s,h=mapImg.height*s;return{x:(1000-w)/2,y:(760-h)/2,w,h}}return{x:20,y:20,w:960,h:720}}
-function point(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*1000/r.width,y:(e.clientY-r.top)*760/r.height}}
+function point(e){let r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)*1000/r.width,y=(e.clientY-r.top)*760/r.height;return view==='Defense'?{x:1000-x,y:760-y}:{x,y}}
 function inside(p){let r=fit();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function hit(p){for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<24)return{type:'agent',i};for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<20)return{type:'ability',i};return null}
-function cross(a,b,c,d){let den=(b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x);if(Math.abs(den)<.0001)return null;let t=((c.x-a.x)*(d.y-c.y)-(c.y-a.y)*(d.x-c.x))/den;let u=((c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x))/den;if(t>0&&t<1&&u>=0&&u<=1)return{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y),t};return null}
+function cross(a,b,c,d){let den=(b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x);if(Math.abs(den)<.0001)return null;let t=((c.x-a.x)*(d.y-c.y)-(c.y-a.y)*(d.x-c.x))/den;let u=((c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x))/den;if(t>0&&t<=1&&u>=0&&u<=1)return{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y),t};return null}
 function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(h&&(!best||h.t<best.t))best=h});return best}
-function cone(a){let color=a.side==='Attack'?'rgba(255,70,85,.20)':'rgba(85,168,255,.20)',edge=a.side==='Attack'?'rgba(255,90,105,.45)':'rgba(85,168,255,.45)';let start=a.angle-Math.PI/6,end=a.angle+Math.PI/6;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=48;i++){let ang=start+(end-start)*i/48;let far={x:a.x+Math.cos(ang)*260,y:a.y+Math.sin(ang)*260};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1.5;ctx.stroke()}
+function cone(a){let color=a.side==='Attack'?'rgba(255,70,85,.20)':'rgba(85,168,255,.20)',edge=a.side==='Attack'?'rgba(255,90,105,.45)':'rgba(85,168,255,.45)';let start=a.angle-Math.PI/6,end=a.angle+Math.PI/6;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=48;i++){let ang=start+(end-start)*i/48;let far={x:a.x+Math.cos(ang)*1200,y:a.y+Math.sin(ang)*1200};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1.5;ctx.stroke()}
 function drawAgent(a){let im=images[(a.name||'').toLowerCase()];ctx.save();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.clip();if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,a.x-19,a.y-19,38,38);else{ctx.fillStyle='#263448';ctx.fillRect(a.x-19,a.y-19,38,38);ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4)}ctx.restore();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.strokeStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name,a.x,a.y+34)}
-function draw(){ctx.clearRect(0,0,1000,760);ctx.fillStyle='#111923';ctx.fillRect(0,0,1000,760);let r=fit();if(mapReady)ctx.drawImage(mapImg,r.x,r.y,r.w,r.h);else{ctx.fillStyle='#202b39';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeStyle='#39485b';for(let x=r.x;x<r.x+r.w;x+=48){ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x,r.y+r.h);ctx.stroke()}for(let y=r.y;y<r.y+r.h;y+=48){ctx.beginPath();ctx.moveTo(r.x,y);ctx.lineTo(r.x+r.w,y);ctx.stroke()}ctx.fillStyle='#d5dce7';ctx.font='bold 24px Arial';ctx.textAlign='center';ctx.fillText(cfg.mapName+' · map image unavailable',500,370)}
-ctx.fillStyle=view==='Attack'?'rgba(255,70,85,.13)':'rgba(85,168,255,.13)';ctx.fillRect(0,0,1000,30);ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='left';ctx.fillText(view==='Attack'?'⚔ ATTACKER PERSPECTIVE':'🛡 DEFENDER PERSPECTIVE',18,20);
-agents.forEach(cone);
-walls.forEach(w=>{ctx.strokeStyle='#f6c66b';ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(w.a.x,w.a.y);ctx.lineTo(w.b.x,w.b.y);ctx.stroke();ctx.strokeStyle='#4c3820';ctx.lineWidth=2;ctx.stroke()});
-arrows.forEach(a=>{ctx.strokeStyle='#f4f6fa';ctx.fillStyle='#f4f6fa';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(a.a.x,a.a.y);ctx.lineTo(a.b.x,a.b.y);ctx.stroke();let ang=Math.atan2(a.b.y-a.a.y,a.b.x-a.a.x);ctx.beginPath();ctx.moveTo(a.b.x,a.b.y);ctx.lineTo(a.b.x-16*Math.cos(ang-.45),a.b.y-16*Math.sin(ang-.45));ctx.lineTo(a.b.x-16*Math.cos(ang+.45),a.b.y-16*Math.sin(ang+.45));ctx.closePath();ctx.fill()});
-strokes.forEach(s=>{ctx.strokeStyle=s.color;ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();s.points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke()});
-abilities.forEach(a=>{let pulse=3+Math.sin(anim/5+a.phase)*4;ctx.strokeStyle=a.side==='Attack'?'rgba(255,70,85,.7)':'rgba(85,168,255,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,13+pulse,0,Math.PI*2);ctx.stroke();ctx.fillStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.beginPath();ctx.arc(a.x,a.y,12,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillText('✦',a.x,a.y+5);ctx.font='11px Arial';ctx.fillText(a.agent+' · '+a.ability,a.x,a.y+29)});
-agents.forEach(drawAgent);if(pending){ctx.fillStyle='#ffcf70';ctx.beginPath();ctx.arc(pending.x,pending.y,5,0,Math.PI*2);ctx.fill()}
-try{localStorage.setItem(key,JSON.stringify({agents,abilities,walls,arrows,strokes}))}catch(e){}}
+function abilityGlyph(name){let n=(name||'').toLowerCase();if(/smoke|cloud|dark cover|nebula|veil|screen/.test(n))return '☁';if(/flash|blind|dizzy|reveal|recon|haunt|spycam/.test(n))return '◉';if(/wall|barrier|orbital|molly|incendiary|fire|snake bite|aftershock/.test(n))return '▰';if(/dash|teleport|gatecrash|satchel|updraft/.test(n))return '➤';if(/heal|resurrect|revive/.test(n))return '✚';return '✦'}
+function drawSmoke(a){
+ let attack=a.side==='Attack',main=attack?'rgba(255,70,85,.34)':'rgba(65,155,255,.34)',edge=attack?'rgba(255,70,85,.95)':'rgba(65,155,255,.95)',streak=attack?'rgba(255,70,85,.82)':'rgba(65,155,255,.82)';
+ let pulse=1+Math.sin(anim/13+a.phase)*.035,rx=43*pulse,ry=32*pulse;
+ ctx.save();ctx.translate(a.x,a.y);ctx.scale(1,0.88);
+ // Soft cloud body built from overlapping translucent lobes.
+ ctx.fillStyle=main;ctx.strokeStyle=edge;ctx.lineWidth=2.2;ctx.beginPath();
+ [[-22,4,22],[-9,-12,23],[13,-11,22],[25,5,19],[3,12,27],[-27,-7,16]].forEach(([x,y,r])=>{ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,Math.PI*2)});ctx.fill();ctx.stroke();
+ // Team-coloured streaks make smoke ownership obvious at a glance.
+ ctx.strokeStyle=streak;ctx.lineWidth=3;ctx.lineCap='round';
+ for(let i=0;i<4;i++){let y=-19+i*12,shift=Math.sin(anim/17+a.phase+i)*5;ctx.beginPath();ctx.moveTo(-29+shift,y+5);ctx.bezierCurveTo(-14+shift,y-7,8+shift,y+10,29+shift,y-3);ctx.stroke()}
+ ctx.restore();
+}
+function drawAbility(a){let smoke=/smoke|cloud|dark cover|nebula|veil|screen/.test((a.ability||'').toLowerCase());if(smoke){drawSmoke(a);ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.agent+' · '+a.ability,a.x,a.y+52);return}
+ let pulse=3+Math.sin(anim/5+a.phase)*4,attack=a.side==='Attack',color=attack?'#ff4655':'#55a8ff';ctx.strokeStyle=attack?'rgba(255,70,85,.7)':'rgba(85,168,255,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,15+pulse,0,Math.PI*2);ctx.stroke();ctx.fillStyle=color;ctx.beginPath();ctx.arc(a.x,a.y,14,0,Math.PI*2);ctx.fill();let iconUrl=(cfg.abilityIcons?.[a.agent]||{})[a.ability],icon=abilityIconImages[iconUrl];if(icon&&icon.complete&&icon.naturalWidth)ctx.drawImage(icon,a.x-10,a.y-10,20,20);else{ctx.fillStyle='#fff';ctx.font='bold 16px Arial';ctx.textAlign='center';ctx.fillText(abilityGlyph(a.ability),a.x,a.y+5)}ctx.font='11px Arial';ctx.fillText(a.agent+' · '+a.ability,a.x,a.y+31)}
+function draw(){
+ ctx.clearRect(0,0,1000,760);ctx.fillStyle='#111923';ctx.fillRect(0,0,1000,760);
+ // Defender view is a true 180-degree tactical-board rotation, not just a label change.
+ ctx.save();if(view==='Defense'){ctx.translate(1000,760);ctx.rotate(Math.PI)}
+ let r=fit();if(mapReady)ctx.drawImage(mapImg,r.x,r.y,r.w,r.h);else{ctx.fillStyle='#202b39';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeStyle='#39485b';for(let x=r.x;x<r.x+r.w;x+=48){ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x,r.y+r.h);ctx.stroke()}for(let y=r.y;y<r.y+r.h;y+=48){ctx.beginPath();ctx.moveTo(r.x,y);ctx.lineTo(r.x+r.w,y);ctx.stroke()}ctx.fillStyle='#d5dce7';ctx.font='bold 24px Arial';ctx.textAlign='center';ctx.fillText(cfg.mapName+' · map image unavailable',500,370)}
+ agents.forEach(cone);
+ walls.forEach(w=>{ctx.strokeStyle='#f6c66b';ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(w.a.x,w.a.y);ctx.lineTo(w.b.x,w.b.y);ctx.stroke();ctx.strokeStyle='#4c3820';ctx.lineWidth=2;ctx.stroke()});
+ arrows.forEach(a=>{ctx.strokeStyle='#f4f6fa';ctx.fillStyle='#f4f6fa';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(a.a.x,a.a.y);ctx.lineTo(a.b.x,a.b.y);ctx.stroke();let ang=Math.atan2(a.b.y-a.a.y,a.b.x-a.a.x);ctx.beginPath();ctx.moveTo(a.b.x,a.b.y);ctx.lineTo(a.b.x-16*Math.cos(ang-.45),a.b.y-16*Math.sin(ang-.45));ctx.lineTo(a.b.x-16*Math.cos(ang+.45),a.b.y-16*Math.sin(ang+.45));ctx.closePath();ctx.fill()});
+ strokes.forEach(s=>{ctx.strokeStyle=s.color;ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();s.points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke()});
+ abilities.forEach(drawAbility);agents.forEach(drawAgent);if(pending){ctx.fillStyle='#ffcf70';ctx.beginPath();ctx.arc(pending.x,pending.y,5,0,Math.PI*2);ctx.fill()}
+ ctx.restore();
+ ctx.fillStyle=view==='Attack'?'rgba(255,70,85,.13)':'rgba(85,168,255,.13)';ctx.fillRect(0,0,1000,30);ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='left';ctx.fillText(view==='Attack'?'⚔ ATTACKER PERSPECTIVE':'🛡 DEFENDER PERSPECTIVE',18,20);
+ try{localStorage.setItem(key,JSON.stringify({agents,abilities,walls,arrows,strokes}))}catch(e){}
+}
 try{let s=JSON.parse(localStorage.getItem(key)||'null');if(s){agents=s.agents||[];abilities=s.abilities||[];walls=s.walls||[];arrows=s.arrows||[];strokes=s.strokes||[]}}catch(e){}
 canvas.addEventListener('pointerdown',e=>{let p=point(e);if(!inside(p))return;
 if(tool==='select'){let h=hit(p);if(h){selected=h.type==='agent'?agents[h.i]:null;drag={...h};snap();canvas.setPointerCapture(e.pointerId)}return}
@@ -1405,16 +1433,23 @@ elif page == "Planner":
     if not agent_options:
         agent_options = ["Jett", "Sova", "Omen", "Killjoy", "Raze"]
     agent_abilities = {}
+    agent_ability_icons = {}
     for agent_name in agent_options:
         details = agent_details.get(agent_name.casefold(), {})
         names = [item.get("name") for item in details.get("abilities", []) if item.get("name")]
         agent_abilities[agent_name] = names or ["Utility marker"]
+        agent_ability_icons[agent_name] = {
+            item.get("name"): item.get("icon")
+            for item in details.get("abilities", [])
+            if item.get("name") and item.get("icon", "").startswith("http")
+        }
     st.caption("Use the board toolbar to choose agents, team side, map perspective, abilities, and drawing tools. Your setup is saved in this browser for each map.")
     minimap_url = map_minimaps.get(chosen_map.casefold())
     if not minimap_url:
         st.warning("The official map radar image could not be loaded. The board will use a grid fallback; check your internet connection.")
     render_strategy_board(
-        chosen_map, minimap_url or "", agent_options, agent_abilities, agent_art
+        chosen_map, minimap_url or "", agent_options, agent_abilities, agent_art,
+        agent_ability_icons,
     )
     st.caption("Vision is a 2D tactical approximation: cones are clipped by wall segments you draw on the board. The website does not contain Riot's complete in-game collision geometry or elevation data.")
 
