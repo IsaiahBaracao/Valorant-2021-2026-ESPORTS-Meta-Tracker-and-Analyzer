@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import sqlite3
 import json
-import re
 import html as html_module
 from pathlib import Path
 
@@ -425,8 +424,9 @@ def render_strategy_board(map_name: str, map_image: str | None,
         "abilityIcons": ability_icons or {},
         "agentName": agent_options[0] if agent_options else "Agent",
         "agentSide": "Attack",
-        "abilityName": (agent_abilities.get(agent_options[0], ["Utility marker"])[0]
-                        if agent_options else "Utility marker"),
+        "abilityName": (agent_abilities.get(agent_options[0], [
+            "Basic Ability 1", "Basic Ability 2", "Signature Ability", "Ultimate Ability"
+        ])[0] if agent_options else "Basic Ability 1"),
     }
     payload_json = json.dumps(payload).replace("</", "<\\/")
     html = r"""<!doctype html>
@@ -502,7 +502,7 @@ defenderSpawnEdge.value='top';
 const abilityIconPreview=document.getElementById('abilityIconPreview'),abilityIconImages={};Object.values(cfg.abilityIcons||{}).forEach(group=>Object.values(group||{}).forEach(url=>{if(typeof url==='string'&&url.startsWith('http')&&!abilityIconImages[url]){let im=new Image();im.onload=()=>{updateAbilityPreview();draw()};im.src=url;abilityIconImages[url]=im}}));
 function selectedAbilityIcon(){return (cfg.abilityIcons?.[cfgAgent]||{})[abilitySelect.value]||''}
 function updateAbilityPreview(){let url=selectedAbilityIcon(),im=abilityIconImages[url];abilityIconPreview.innerHTML='';if(im&&im.complete&&im.naturalWidth){let el=document.createElement('img');el.src=url;el.style='width:28px;height:28px;object-fit:contain';abilityIconPreview.appendChild(el)}else abilityIconPreview.textContent=abilityGlyph(abilitySelect.value)}
-function abilitiesFor(){let a=cfg.agentAbilities[cfgAgent]||['Utility marker'];abilitySelect.innerHTML='';a.forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent='✦ '+n;abilitySelect.appendChild(o)});updateAbilityPreview()}
+function abilitiesFor(){let a=cfg.agentAbilities[cfgAgent]||['Basic Ability 1','Basic Ability 2','Signature Ability','Ultimate Ability'];abilitySelect.innerHTML='';a.forEach((n,i)=>{let o=document.createElement('option');o.value=n;let glyph=['◈','◇','✦','✹'][i]||'✦';o.textContent=glyph+' '+n;abilitySelect.appendChild(o)});updateAbilityPreview()}
 abilitySelect.addEventListener('change',updateAbilityPreview);
 agentSelect.addEventListener('change',()=>{cfgAgent=agentSelect.value;abilitiesFor()});abilitiesFor();
 document.getElementById('viewSelect').addEventListener('change',e=>{view=e.target.value;applyRotation();draw()});
@@ -1514,9 +1514,17 @@ elif page == "Planner":
         """,
         unsafe_allow_html=True,
     )
-    planner_maps = sorted(top8_data["map_name"].dropna().astype(str).unique().tolist())
+    # Prefer the exact map labels stored in the historical database. API keys are
+    # case-folded for lookup only and should never become the visible select labels.
+    planner_maps = sorted(
+        top8_data["map_name"].dropna().astype(str).str.strip().unique().tolist(),
+        key=str.casefold,
+    )
     if not planner_maps:
-        planner_maps = sorted(map_minimaps.keys())
+        planner_maps = sorted(
+            {name.title() for name in map_minimaps.keys()},
+            key=str.casefold,
+        )
     if planner_maps:
         top_map = "Ascent" if "Ascent" in planner_maps else planner_maps[0]
         chosen_map = st.selectbox(
@@ -1528,17 +1536,35 @@ elif page == "Planner":
     else:
         chosen_map = "Map unavailable"
         st.warning("No map names were found in the historical database.")
-    agent_options = sorted(set(top8_data["agent"].dropna().astype(str).tolist()) | {
-        name.title() if name.islower() else name for name in agent_details.keys()
-    })
-    if not agent_options:
-        agent_options = ["Jett", "Sova", "Omen", "Killjoy", "Raze"]
+    fallback_agents = [
+        "Astra", "Breach", "Brimstone", "Chamber", "Clove", "Cypher",
+        "Deadlock", "Fade", "Gekko", "Harbor", "Iso", "Jett", "KAY/O",
+        "Killjoy", "Neon", "Omen", "Phoenix", "Raze", "Reyna", "Sage",
+        "Skye", "Sova", "Tejo", "Veto", "Viper", "Vyse", "Waylay", "Yoru",
+    ]
+    database_agents = {
+        str(name).strip()
+        for name in top8_data["agent"].dropna().tolist()
+        if str(name).strip()
+    }
+    api_agents = {
+        name.title() if name.islower() else name
+        for name in agent_details.keys()
+    }
+    agent_options = sorted(
+        database_agents | api_agents | set(fallback_agents),
+        key=str.casefold,
+    )
     agent_abilities = {}
     agent_ability_icons = {}
     for agent_name in agent_options:
         details = agent_details.get(agent_name.casefold(), {})
         names = [item.get("name") for item in details.get("abilities", []) if item.get("name")]
-        agent_abilities[agent_name] = names or ["Utility marker"]
+        # API metadata supplies real names and image URLs when available.
+        # The slot-labelled fallback keeps the Planner functional during API outages.
+        agent_abilities[agent_name] = names or [
+            "Basic Ability 1", "Basic Ability 2", "Signature Ability", "Ultimate Ability"
+        ]
         agent_ability_icons[agent_name] = {
             item.get("name"): item.get("icon")
             for item in details.get("abilities", [])
