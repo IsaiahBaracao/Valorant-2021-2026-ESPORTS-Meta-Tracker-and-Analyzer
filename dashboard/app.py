@@ -1634,8 +1634,9 @@ elif page == "Planner":
         }
     st.caption("Use the board toolbar to choose agents, team side, map perspective, abilities, and drawing tools. Your setup is saved in this browser for each map.")
     st.write("DEBUG — Selected map:", repr(chosen_map))
-st.write("DEBUG — Available map keys:", list(map_minimaps.keys()))
-st.write("DEBUG — Map lookup:", map_minimaps.get(chosen_map.casefold()))
+    st.write("DEBUG — Available map keys:", list(map_minimaps.keys()))
+    st.write("DEBUG — Map lookup:", map_minimaps.get(chosen_map.casefold()))
+
     minimap_url = map_minimaps.get(chosen_map.casefold())
     if not minimap_url:
         st.warning("The official map radar image could not be loaded. The board will use a grid fallback; check your internet connection.")
