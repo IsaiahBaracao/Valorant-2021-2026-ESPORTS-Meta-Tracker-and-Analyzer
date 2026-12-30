@@ -526,36 +526,96 @@ function point(e){let r=canvas.getBoundingClientRect(),sx=(e.clientX-r.left)*100
 function inside(p){let r=fit();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function hit(p){for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<24)return{type:'agent',i};for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<20)return{type:'ability',i};return null}
-function cross(a,b,c,d){let den=(b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x);if(Math.abs(den)<.0001)return null;let t=((c.x-a.x)*(d.y-c.y)-(c.y-a.y)*(d.x-c.x))/den;let u=((c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x))/den;if(t>0&&t<=1&&u>=0&&u<=1)return{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y),t};return null}
-function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(!h)return;let d1=dist(a,h),d2=dist(b,h);if(d1>80||d2>80)return;if(h.t>0&&h.t<1&&h.u>=0&&h.u<=1){if(!best||h.t<best.t){best=h}}return best});}
+function cross(a,b,c,d){
+function cross(a, b, c, d) {
+    const den =
+        (b.x - a.x) * (d.y - c.y) -
+        (b.y - a.y) * (d.x - c.x);
 
-// Wall tracing: sample map image pixels to detect occluding terrain
-// Returns true if the segment from 'a' to 'b' passes through a non-floor pixel of the map
-function rayTouchesMapWall(a,b){if(!mapReady||!cfg.mapImage)return false;let r=fit();let sx=a.x-500, sy=a.y-380, ex=b.x-500, ey=b.y-380;let w=r.w/h*mapImg.width|0, h=mapImg.height|0;let step=Math.max(1, Math.floor(Math.hypot(ex-sx,ey-sy)/50));for(let i=0;i<=step;i++){let t=i/step;let px=sx+(ex-sx)*t,py=sy+(ey-sy)*t;let cx=Math.floor((px+500)/2*mapImg.width/1000*w)|0,cy=Math.floor((py+380)/2*mapImg.height/760*h)|0;if(cx>=0&&cx<w&&cy>=0&&cy<h){let idx=(cy*w+cx)*4;let d=mapImg.data[idx];if(d<128)return true}// Also check a few offset points for robustnessfor(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){let cx2=Math.max(0,Math.min(w-1,cx+dx)),cy2=Math.max(0,Math.min(h-1,cy+dy));let idx2=(cy2*w+cx2)*4;let d2=mapImg.data[idx2];if(d2<128)return true}}return false;}
-'.rgba(85,168,255,.35)';// Smaller cone angle, respects view rotation
-const viewAngle = view==='Defense'?Math.PI:0;
-let start=a.angle-viewAngle-Math.PI/8,end=a.angle-viewAngle+Math.PI/8;
-ctx.beginPath();
-ctx.moveTo(a.x,a.y);
-let first=true;
-for(let i=0;i<=24;i++){
-    let ang=start+(end-start)*i/24;
-    let far={x:a.x+Math.cos(ang)*800,y:a.y+Math.sin(ang)*800};
-    let h=rayHit(a,far),p=h||far;
-    // Wall tracing: stop cone at map walls if ray hit something closer than far endpoint
-    if(h&&rayTouchesMapWall(a,p)){
-        let intersect=h;
-        let dA=dist(a,intersect),dP=dist(a,p);
-        p=intersect.d<dP?intersect:p
+    if (Math.abs(den) < 0.0001) return null;
+
+    const t =
+        ((c.x - a.x) * (d.y - c.y) -
+         (c.y - a.y) * (d.x - c.x)) / den;
+
+    const u =
+        ((c.x - a.x) * (b.y - a.y) -
+         (c.y - a.y) * (b.x - a.x)) / den;
+
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        return {
+            x: a.x + t * (b.x - a.x),
+            y: a.y + t * (b.y - a.y),
+            t,
+            u
+        };
     }
-    if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)
+
+    return null;
 }
-ctx.closePath();
-ctx.fillStyle=color;
-ctx.fill();
-ctx.strokeStyle=edge;
-ctx.lineWidth=1;
-ctx.stroke()}
+
+function rayHit(a, b) {
+    let best = null;
+
+    for (const wall of walls) {
+        const intersection = cross(a, b, wall.a, wall.b);
+
+        if (
+            intersection &&
+            (!best || intersection.t < best.t)
+        ) {
+            best = intersection;
+        }
+    }
+
+    return best;
+}
+
+function cone(a) {
+    const attack = a.side === "Attack";
+
+    const color = attack
+        ? "rgba(255,70,85,0.18)"
+        : "rgba(85,168,255,0.18)";
+
+    const edge = attack
+        ? "rgba(255,70,85,0.55)"
+        : "rgba(85,168,255,0.55)";
+
+    const radius = 800;
+    const halfAngle = Math.PI / 8;
+    const angle = a.angle || 0;
+
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+
+    const steps = 40;
+
+    for (let i = 0; i <= steps; i++) {
+        const rayAngle =
+            angle - halfAngle +
+            (i / steps) * halfAngle * 2;
+
+        const endpoint = {
+            x: a.x + Math.cos(rayAngle) * radius,
+            y: a.y + Math.sin(rayAngle) * radius
+        };
+
+        const intersection = rayHit(a, endpoint);
+        const point = intersection || endpoint;
+
+        ctx.lineTo(point.x, point.y);
+    }
+
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+}
+
 function drawAgent(a){let im=images[(a.name||'').toLowerCase()];ctx.save();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.clip();if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,a.x-19,a.y-19,38,38);else{ctx.fillStyle='#263448';ctx.fillRect(a.x-19,a.y-19,38,38);ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4)}ctx.restore();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.strokeStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name,a.x,a.y+34)}
 function abilityGlyph(name){let n=(name||'').toLowerCase();if(/smoke|cloud|dark cover|nebula|veil|screen/.test(n))return '☁';if(/flash|blind|dizzy|reveal|recon|haunt|spycam/.test(n))return '◉';if(/wall|barrier|orbital|molly|incendiary|fire|snake bite|aftershock/.test(n))return '▰';if(/dash|teleport|gatecrash|satchel|updraft/.test(n))return '➤';if(/heal|resurrect|revive/.test(n))return '✚';return '✦'}
 function drawSmoke(a){
