@@ -1716,20 +1716,632 @@ elif page == "Planner":
     # RENDER STRATEGY BOARD
     # --------------------------------------------------------
 
-    render_strategy_board(
-        chosen_map,
-        minimap_url,
-        agent_options,
-        agent_abilities,
-        agent_art,
-        agent_ability_icons,
+
+def render_strategy_board(
+    map_name: str,
+    map_image: str | None,
+    agent_options: list[str],
+    agent_abilities: dict[str, list[str]],
+    agent_images: dict[str, str] | None = None,
+    ability_icons: dict[str, dict[str, str]] | None = None,
+):
+    import json
+    import streamlit.components.v1 as components
+
+    payload = {
+        "mapName": map_name,
+        "mapImage": map_image or "",
+        "agents": agent_options or [],
+        "abilities": agent_abilities or {},
+        "agentImages": agent_images or {},
+        "abilityIcons": ability_icons or {},
+    }
+
+    payload_json = json.dumps(payload).replace("</", "<\\/")
+
+    html = r"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            padding: 12px;
+            background: #101319;
+            color: #f2f2f2;
+            font-family: Arial, sans-serif;
+        }
+
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 9px;
+            align-items: end;
+            padding: 12px;
+            margin-bottom: 12px;
+            background: #191e27;
+            border: 1px solid #303744;
+            border-radius: 10px;
+        }
+
+        .control {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            flex: 1;
+            min-width: 130px;
+        }
+
+        label {
+            color: #aeb8c7;
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        select, button {
+            width: 100%;
+            min-height: 37px;
+            padding: 8px;
+            color: #f2f2f2;
+            background: #252d39;
+            border: 1px solid #414c5d;
+            border-radius: 6px;
+            font-size: 13px;
+        }
+
+        button {
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        button:hover, select:hover {
+            border-color: #ff4655;
+        }
+
+        button.active {
+            background: #ff4655;
+            border-color: #ff4655;
+            color: white;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            width: 100%;
+        }
+
+        .actions button {
+            flex: 1;
+            min-width: 100px;
+        }
+
+        .board-info {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin: 8px 2px;
+            color: #aeb8c7;
+            font-size: 12px;
+        }
+
+        .canvas-wrap {
+            width: 100%;
+            overflow: hidden;
+            border: 1px solid #394454;
+            border-radius: 9px;
+            background: #171d26;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        .status {
+            margin-top: 9px;
+            padding: 9px 11px;
+            background: #191e27;
+            border: 1px solid #303744;
+            border-radius: 7px;
+            color: #c5ceda;
+            font-size: 12px;
+        }
+
+        .hint {
+            color: #8995a5;
+            font-size: 11px;
+            margin-top: 7px;
+        }
+    </style>
+    </head>
+
+    <body>
+    <div class="toolbar">
+
+        <div class="control">
+            <label>Agent</label>
+            <select id="agentSelect"></select>
+        </div>
+
+        <div class="control">
+            <label>Team side</label>
+            <select id="sideSelect">
+                <option>Attack</option>
+                <option>Defense</option>
+            </select>
+        </div>
+
+        <div class="control">
+            <label>Ability</label>
+            <select id="abilitySelect"></select>
+        </div>
+
+        <div class="control">
+            <label>Board tool</label>
+            <select id="toolSelect">
+                <option value="agent">Place agent</option>
+                <option value="utility">Place ability marker</option>
+                <option value="wall">Draw wall</option>
+                <option value="erase">Erase marker</option>
+            </select>
+        </div>
+
+        <div class="actions">
+            <button id="placeButton" class="active">Place agent</button>
+            <button id="utilityButton">Place utility</button>
+            <button id="wallButton">Draw wall</button>
+            <button id="eraseButton">Erase</button>
+            <button id="undoButton">Undo</button>
+            <button id="clearButton">Clear board</button>
+        </div>
+    </div>
+
+    <div class="board-info">
+        <span id="mapLabel">TACTICAL MAP</span>
+        <span id="agentCount">Agents placed: 0</span>
+    </div>
+
+    <div class="canvas-wrap">
+        <canvas id="board" width="1200" height="760"></canvas>
+    </div>
+
+    <div class="status" id="status">
+        Loading tactical workspace...
+    </div>
+
+    <div class="hint">
+        Select an agent and click the map to place it. Select utility to mark an ability location.
+        Draw walls by clicking two points. Use Undo to remove your last action.
+    </div>
+
+    <script>
+    const cfg = __PAYLOAD__;
+
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+
+    const agentSelect = document.getElementById("agentSelect");
+    const sideSelect = document.getElementById("sideSelect");
+    const abilitySelect = document.getElementById("abilitySelect");
+    const toolSelect = document.getElementById("toolSelect");
+
+    const statusBox = document.getElementById("status");
+    const mapLabel = document.getElementById("mapLabel");
+    const agentCount = document.getElementById("agentCount");
+
+    const mapImg = new Image();
+    let mapReady = false;
+
+    let agents = [];
+    let utilities = [];
+    let walls = [];
+    let wallStart = null;
+
+    let activeTool = "agent";
+
+    const colors = {
+        Attack: "#ff4655",
+        Defense: "#55a8ff"
+    };
+
+    mapLabel.textContent = "MAP: " + cfg.mapName.toUpperCase();
+
+    function setStatus(message) {
+        statusBox.textContent = message;
+    }
+
+    function populateAgents() {
+        agentSelect.innerHTML = "";
+
+        const list = cfg.agents.length
+            ? cfg.agents
+            : ["Jett", "Omen", "Sova", "Killjoy", "Viper"];
+
+        list.forEach(function(name) {
+            const option = document.createElement("option");
+            option.value = name;
+            option.textContent = name;
+            agentSelect.appendChild(option);
+        });
+
+        updateAbilities();
+    }
+
+    function updateAbilities() {
+        const agent = agentSelect.value;
+        const abilities = cfg.abilities[agent] || [
+            "Basic Ability 1",
+            "Basic Ability 2",
+            "Signature Ability",
+            "Ultimate Ability"
+        ];
+
+        abilitySelect.innerHTML = "";
+
+        abilities.forEach(function(name) {
+            const option = document.createElement("option");
+            option.value = name;
+            option.textContent = name;
+            abilitySelect.appendChild(option);
+        });
+    }
+
+    function drawGrid() {
+        ctx.fillStyle = "#171d26";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = "rgba(255,255,255,0.055)";
+        ctx.lineWidth = 1;
+
+        for (let x = 0; x <= canvas.width; x += 50) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, canvas.height);
+            ctx.stroke();
+        }
+
+        for (let y = 0; y <= canvas.height; y += 50) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(canvas.width, y);
+            ctx.stroke();
+        }
+
+        ctx.fillStyle = "#657080";
+        ctx.font = "bold 17px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(cfg.mapName.toUpperCase(), canvas.width / 2, 35);
+    }
+
+    function drawMap() {
+        drawGrid();
+
+        if (mapReady) {
+            ctx.save();
+            ctx.globalAlpha = 0.88;
+            ctx.drawImage(mapImg, 0, 0, canvas.width, canvas.height);
+            ctx.restore();
+        }
+
+        drawWalls();
+        drawUtilities();
+        drawAgents();
+
+        if (wallStart) {
+            ctx.beginPath();
+            ctx.arc(wallStart.x, wallStart.y, 8, 0, Math.PI * 2);
+            ctx.fillStyle = "#ffcf5c";
+            ctx.fill();
+        }
+
+        agentCount.textContent = "Agents placed: " + agents.length;
+    }
+
+    function drawAgents() {
+        agents.forEach(function(agent) {
+            const color = colors[agent.side] || "#ffffff";
+            const imageUrl = cfg.agentImages[agent.name];
+
+            ctx.save();
+
+            ctx.beginPath();
+            ctx.arc(agent.x, agent.y, 24, 0, Math.PI * 2);
+            ctx.fillStyle = "#111820";
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = color;
+            ctx.stroke();
+
+            if (imageUrl) {
+                const img = new Image();
+                img.src = imageUrl;
+
+                try {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(agent.x, agent.y, 19, 0, Math.PI * 2);
+                    ctx.clip();
+
+                    if (img.complete && img.naturalWidth > 0) {
+                        ctx.drawImage(img, agent.x - 19, agent.y - 19, 38, 38);
+                    } else {
+                        drawAgentInitial(agent);
+                    }
+
+                    ctx.restore();
+                } catch (e) {
+                    drawAgentInitial(agent);
+                }
+            } else {
+                drawAgentInitial(agent);
+            }
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 13px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText(agent.name, agent.x, agent.y + 42);
+
+            ctx.restore();
+        });
+    }
+
+    function drawAgentInitial(agent) {
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 16px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(agent.name.substring(0, 2).toUpperCase(), agent.x, agent.y);
+    }
+
+    function drawUtilities() {
+        utilities.forEach(function(item) {
+            ctx.save();
+
+            ctx.beginPath();
+            ctx.arc(item.x, item.y, 17, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(255,207,92,0.20)";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#ffcf5c";
+            ctx.stroke();
+
+            ctx.fillStyle = "#ffcf5c";
+            ctx.font = "bold 11px Arial";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("U", item.x, item.y);
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "11px Arial";
+            ctx.fillText(item.ability, item.x, item.y + 30);
+
+            ctx.restore();
+        });
+    }
+
+    function drawWalls() {
+        walls.forEach(function(wall) {
+            ctx.beginPath();
+            ctx.moveTo(wall.a.x, wall.a.y);
+            ctx.lineTo(wall.b.x, wall.b.y);
+            ctx.strokeStyle = "#ffcf5c";
+            ctx.lineWidth = 5;
+            ctx.lineCap = "round";
+            ctx.stroke();
+        });
+    }
+
+    function getCanvasPoint(event) {
+        const rect = canvas.getBoundingClientRect();
+
+        return {
+            x: (event.clientX - rect.left) * canvas.width / rect.width,
+            y: (event.clientY - rect.top) * canvas.height / rect.height
+        };
+    }
+
+    function setTool(tool) {
+        activeTool = tool;
+        toolSelect.value = tool;
+
+        document.querySelectorAll(".actions button").forEach(function(button) {
+            button.classList.remove("active");
+        });
+
+        const buttonMap = {
+            agent: "placeButton",
+            utility: "utilityButton",
+            wall: "wallButton",
+            erase: "eraseButton"
+        };
+
+        document.getElementById(buttonMap[tool]).classList.add("active");
+
+        wallStart = null;
+
+        const labels = {
+            agent: "Click the map to place the selected agent.",
+            utility: "Click the map to place the selected ability marker.",
+            wall: "Click two points on the map to draw a wall.",
+            erase: "Click near an agent or utility marker to remove it."
+        };
+
+        setStatus(labels[tool]);
+        drawMap();
+    }
+
+    function removeNearest(point) {
+        let nearestAgent = -1;
+        let nearestDistance = 34;
+
+        agents.forEach(function(agent, index) {
+            const distance = Math.hypot(agent.x - point.x, agent.y - point.y);
+
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearestAgent = index;
+            }
+        });
+
+        if (nearestAgent >= 0) {
+            agents.splice(nearestAgent, 1);
+            return;
+        }
+
+        let nearestUtility = -1;
+        let utilityDistance = 25;
+
+        utilities.forEach(function(item, index) {
+            const distance = Math.hypot(item.x - point.x, item.y - point.y);
+
+            if (distance < utilityDistance) {
+                utilityDistance = distance;
+                nearestUtility = index;
+            }
+        });
+
+        if (nearestUtility >= 0) {
+            utilities.splice(nearestUtility, 1);
+        }
+    }
+
+    canvas.addEventListener("click", function(event) {
+        const point = getCanvasPoint(event);
+
+        if (activeTool === "agent") {
+            agents.push({
+                x: point.x,
+                y: point.y,
+                name: agentSelect.value,
+                side: sideSelect.value
+            });
+
+            setStatus(agentSelect.value + " placed on the map.");
+        }
+
+        else if (activeTool === "utility") {
+            utilities.push({
+                x: point.x,
+                y: point.y,
+                ability: abilitySelect.value,
+                agent: agentSelect.value
+            });
+
+            setStatus(abilitySelect.value + " marker placed.");
+        }
+
+        else if (activeTool === "wall") {
+            if (!wallStart) {
+                wallStart = point;
+                setStatus("First wall point selected. Click a second point.");
+            } else {
+                walls.push({
+                    a: wallStart,
+                    b: point
+                });
+
+                wallStart = null;
+                setStatus("Wall added.");
+            }
+        }
+
+        else if (activeTool === "erase") {
+            removeNearest(point);
+            setStatus("Selected marker removed, if one was nearby.");
+        }
+
+        drawMap();
+    });
+
+    agentSelect.addEventListener("change", updateAbilities);
+
+    toolSelect.addEventListener("change", function() {
+        setTool(toolSelect.value);
+    });
+
+    document.getElementById("placeButton").addEventListener("click", function() {
+        setTool("agent");
+    });
+
+    document.getElementById("utilityButton").addEventListener("click", function() {
+        setTool("utility");
+    });
+
+    document.getElementById("wallButton").addEventListener("click", function() {
+        setTool("wall");
+    });
+
+    document.getElementById("eraseButton").addEventListener("click", function() {
+        setTool("erase");
+    });
+
+    document.getElementById("undoButton").addEventListener("click", function() {
+        if (wallStart) {
+            wallStart = null;
+        } else if (walls.length) {
+            walls.pop();
+        } else if (utilities.length) {
+            utilities.pop();
+        } else if (agents.length) {
+            agents.pop();
+        }
+
+        setStatus("Last action undone.");
+        drawMap();
+    });
+
+    document.getElementById("clearButton").addEventListener("click", function() {
+        agents = [];
+        utilities = [];
+        walls = [];
+        wallStart = null;
+
+        setStatus("Board cleared.");
+        drawMap();
+    });
+
+    populateAgents();
+    drawMap();
+    setTool("agent");
+
+    if (cfg.mapImage) {
+        mapImg.onload = function() {
+            mapReady = true;
+            drawMap();
+            setStatus("Map loaded. Tactical workspace ready.");
+        };
+
+        mapImg.onerror = function() {
+            setStatus("Map image unavailable. Grid workspace is ready; you can still use all tools.");
+        };
+
+        mapImg.src = cfg.mapImage;
+    } else {
+        setStatus("No map image URL supplied. Grid workspace is ready; you can still use all tools.");
+    }
+    </script>
+    </body>
+    </html>
+    """
+
+    html = html.replace("__PAYLOAD__", payload_json)
+
+    components.html(
+        html,
+        height=900,
+        scrolling=True,
     )
 
-    st.caption(
-        "Vision is a 2D tactical approximation. Cones are clipped "
-        "by wall segments drawn on the board. The website does not "
-        "contain Riot's complete in-game collision geometry or "
-        "elevation data."
     )
 # ============================================================
 # STRATEGY PLANNER
