@@ -392,20 +392,30 @@ def load_agent_details():
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
+
 def load_map_minimaps():
-    """Return official top-down radar images keyed by map display name."""
+    """Return official tactical map layouts keyed by map display name."""
     minimaps = {}
+
     try:
-        response = requests.get("https://valorant-api.com/v1/maps", timeout=10)
+        response = requests.get(
+            "https://valorant-api.com/v1/maps",
+            timeout=20
+        )
         response.raise_for_status()
+
         for item in response.json().get("data", []):
             name = item.get("displayName")
-            image = item.get("displayIcon")
+            image = item.get("mapUrl")
+
             if name and image:
-                minimaps[name.casefold()] = image
-    except Exception:
-        pass
+                minimaps[name.strip().casefold()] = image
+
+    except requests.RequestException as error:
+        print(f"Map artwork loading error: {error}")
+
     return minimaps
+
 
 
 
