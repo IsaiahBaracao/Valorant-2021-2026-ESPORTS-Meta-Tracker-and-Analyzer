@@ -1560,7 +1560,7 @@ elif page == "Maps":
 
 elif page == "Planner":
     st.error("PLANNER DEBUG: Python reached the Planner page.")
-    
+
     heading(
         "TACTICAL WORKSPACE",
         "Strategy planner",
@@ -1633,6 +1633,9 @@ elif page == "Planner":
             if item.get("name") and item.get("icon", "").startswith("http")
         }
     st.caption("Use the board toolbar to choose agents, team side, map perspective, abilities, and drawing tools. Your setup is saved in this browser for each map.")
+    st.write("DEBUG — Selected map:", repr(chosen_map))
+st.write("DEBUG — Available map keys:", list(map_minimaps.keys()))
+st.write("DEBUG — Map lookup:", map_minimaps.get(chosen_map.casefold()))
     minimap_url = map_minimaps.get(chosen_map.casefold())
     if not minimap_url:
         st.warning("The official map radar image could not be loaded. The board will use a grid fallback; check your internet connection.")
