@@ -1554,41 +1554,61 @@ elif page == "Maps":
 # ============================================================
 
 
+
 # ============================================================
 # STRATEGY PLANNER
 # ============================================================
 
 elif page == "Planner":
-    st.error("PLANNER DEBUG: Python reached the Planner page.")
-
     heading(
         "TACTICAL WORKSPACE",
         "Strategy planner",
         "Build executes, defensive setups, utility lineups and rotations on an interactive map.",
     )
+
     st.markdown(
         """
         <div class="hero" style="margin-top:0">
           <div class="eyebrow">PLAN THE EXECUTE • CONTROL THE SPACE</div>
-          <div class="hero-title" style="font-size:2.05rem">Your team's tactical whiteboard.</div>
-          <div class="hero-sub">Place agent portraits, visualize team vision, mark walls, animate utility, and draw plans directly on the minimap.</div>
+          <div class="hero-title" style="font-size:2.05rem">
+            Your team's tactical whiteboard.
+          </div>
+          <div class="hero-sub">
+            Place agent portraits, visualize team vision, mark walls,
+            animate utility, and draw plans directly on the minimap.
+          </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    # Prefer the exact map labels stored in the historical database. API keys are
-    # case-folded for lookup only and should never become the visible select labels.
+
+    # --------------------------------------------------------
+    # MAP SELECTION
+    # --------------------------------------------------------
+
     planner_maps = sorted(
-        top8_data["map_name"].dropna().astype(str).str.strip().unique().tolist(),
+        top8_data["map_name"]
+        .dropna()
+        .astype(str)
+        .str.strip()
+        .unique()
+        .tolist(),
         key=str.casefold,
     )
+
     if not planner_maps:
         planner_maps = sorted(
             {name.title() for name in map_minimaps.keys()},
             key=str.casefold,
         )
+
     if planner_maps:
-        top_map = "Ascent" if "Ascent" in planner_maps else planner_maps[0]
+        top_map = (
+            "Ascent"
+            if "Ascent" in planner_maps
+            else planner_maps[0]
+        )
+
         chosen_map = st.selectbox(
             "🗺️ Choose tactical map",
             planner_maps,
@@ -1598,54 +1618,122 @@ elif page == "Planner":
     else:
         chosen_map = "Map unavailable"
         st.warning("No map names were found in the historical database.")
+
+    # --------------------------------------------------------
+    # AGENT SELECTION
+    # --------------------------------------------------------
+
     fallback_agents = [
-        "Astra", "Breach", "Brimstone", "Chamber", "Clove", "Cypher",
-        "Deadlock", "Fade", "Gekko", "Harbor", "Iso", "Jett", "KAY/O",
-        "Killjoy", "Neon", "Omen", "Phoenix", "Raze", "Reyna", "Sage",
-        "Skye", "Sova", "Tejo", "Veto", "Viper", "Vyse", "Waylay", "Yoru",
+        "Astra", "Breach", "Brimstone", "Chamber",
+        "Clove", "Cypher", "Deadlock", "Fade",
+        "Gekko", "Harbor", "Iso", "Jett",
+        "KAY/O", "Killjoy", "Neon", "Omen",
+        "Phoenix", "Raze", "Reyna", "Sage",
+        "Skye", "Sova", "Tejo", "Veto",
+        "Viper", "Vyse", "Waylay", "Yoru",
     ]
+
     database_agents = {
         str(name).strip()
         for name in top8_data["agent"].dropna().tolist()
         if str(name).strip()
     }
+
     api_agents = {
         name.title() if name.islower() else name
         for name in agent_details.keys()
     }
+
     agent_options = sorted(
         database_agents | api_agents | set(fallback_agents),
         key=str.casefold,
     )
+
+    # --------------------------------------------------------
+    # AGENT ABILITIES
+    # --------------------------------------------------------
+
     agent_abilities = {}
     agent_ability_icons = {}
+
+    fallback_abilities = [
+        "Basic Ability 1",
+        "Basic Ability 2",
+        "Signature Ability",
+        "Ultimate Ability",
+    ]
+
     for agent_name in agent_options:
         details = agent_details.get(agent_name.casefold(), {})
-        names = [item.get("name") for item in details.get("abilities", []) if item.get("name")]
-        # API metadata supplies real names and image URLs when available.
-        # The slot-labelled fallback keeps the Planner functional during API outages.
-        agent_abilities[agent_name] = names or [
-            "Basic Ability 1", "Basic Ability 2", "Signature Ability", "Ultimate Ability"
+
+        abilities_data = details.get("abilities", [])
+
+        ability_names = [
+            item.get("name")
+            for item in abilities_data
+            if item.get("name")
         ]
+
+        agent_abilities[agent_name] = (
+            ability_names if ability_names else fallback_abilities.copy()
+        )
+
         agent_ability_icons[agent_name] = {
             item.get("name"): item.get("icon")
-            for item in details.get("abilities", [])
-            if item.get("name") and item.get("icon", "").startswith("http")
+            for item in abilities_data
+            if item.get("name")
+            and isinstance(item.get("icon"), str)
+            and item.get("icon").startswith("http")
         }
-    st.caption("Use the board toolbar to choose agents, team side, map perspective, abilities, and drawing tools. Your setup is saved in this browser for each map.")
-    st.write("DEBUG — Selected map:", repr(chosen_map))
-    st.write("DEBUG — Available map keys:", list(map_minimaps.keys()))
-    st.write("DEBUG — Map lookup:", map_minimaps.get(chosen_map.casefold()))
 
-    minimap_url = map_minimaps.get(chosen_map.casefold())
-    if not minimap_url:
-        st.warning("The official map radar image could not be loaded. The board will use a grid fallback; check your internet connection.")
+    # --------------------------------------------------------
+    # MAP IMAGE LOOKUP
+    # --------------------------------------------------------
+
+    # Normalize names for matching without changing visible labels.
+    map_lookup = {
+        str(name).strip().casefold(): url
+        for name, url in map_minimaps.items()
+    }
+
+    minimap_url = map_lookup.get(chosen_map.casefold(), "")
+
+    st.caption(
+        "Use the board toolbar to choose agents, team side, "
+        "map perspective, abilities, and drawing tools. "
+        "Your setup is saved in this browser for each map."
+    )
+
+    if minimap_url:
+        st.success(f"Map image found: {chosen_map}")
+    else:
+        st.warning(
+            f"No tactical minimap image was found for {chosen_map}. "
+            "The board will use its grid fallback."
+        )
+
+    # --------------------------------------------------------
+    # RENDER STRATEGY BOARD
+    # --------------------------------------------------------
+
     render_strategy_board(
-        chosen_map, minimap_url or "", agent_options, agent_abilities, agent_art,
+        chosen_map,
+        minimap_url,
+        agent_options,
+        agent_abilities,
+        agent_art,
         agent_ability_icons,
     )
-    st.caption("Vision is a 2D tactical approximation: cones are clipped by wall segments you draw on the board. The website does not contain Riot's complete in-game collision geometry or elevation data.")
 
+    st.caption(
+        "Vision is a 2D tactical approximation. Cones are clipped "
+        "by wall segments drawn on the board. The website does not "
+        "contain Riot's complete in-game collision geometry or "
+        "elevation data."
+    )
+# ============================================================
+# STRATEGY PLANNER
+# ============================================================
 
 elif page == "Data & Guide":
     heading(
