@@ -432,16 +432,15 @@ def render_strategy_board(map_name: str, map_image: str | None,
 <html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#edf1f7;font:13px Inter,Arial,sans-serif}
 .shell{border:1px solid #303a49;border-radius:14px;overflow:hidden;background:#10151e}
-.toolbar{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:linear-gradient(110deg,#192231,#141a24);border-bottom:1px solid #303a49}
-.tb-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
-.tb-group{display:flex;flex-direction:column;gap:4px;padding-right:10px;border-right:1px solid #354153}
-.tb-group:last-of-type{border-right:none;padding-right:0}
-.tb-label{font-size:9px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#8a94a6}
-.tb-controls{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
-.tool{border:1px solid #3a4658;background:#202a39;color:#e8edf5;border-radius:6px;padding:6px 9px;cursor:pointer;font-weight:600;font-size:11px}
+.toolbar{display:flex;flex-direction:column;gap:8px;padding:10px;background:linear-gradient(110deg,#192231,#141a24);border-bottom:1px solid #303a49}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.group{display:flex;align-items:center;gap:6px;padding-right:12px;border-right:1px solid #303a49}
+.group:last-child{border-right:none}
+.label{font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#8a94a6;margin-right:4px}
+.tool{border:1px solid #3a4658;background:#202a39;color:#e8edf5;border-radius:6px;padding:6px 10px;cursor:pointer;font-weight:600;font-size:11px;white-space:nowrap}
 .tool:hover{border-color:#ff6975}.tool.active{border-color:#ff4655;background:#51232d;color:#fff}
-select{background:#1a2230;color:#edf1f7;border:1px solid #3a4658;border-radius:6px;padding:6px;font-size:11px;max-width:180px}
-.hint{color:#aab4c2;font-size:11px;flex:1;min-width:200px;align-self:center}
+select{background:#1a2230;color:#edf1f7;border:1px solid #3a4658;border-radius:6px;padding:5px;font-size:11px;min-width:100px}
+.hint{color:#aab4c2;font-size:11px;margin-left:auto}
 .viewport{height:600px;overflow:auto;padding:8px;background:#0d121a}
 .stage{width:100%;min-width:600px;display:flex;justify-content:center;align-items:flex-start}
 canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;border:1px solid #354152;border-radius:9px;touch-action:none}
@@ -449,30 +448,40 @@ canvas{display:block;width:100%;height:auto;max-width:1100px;background:#111923;
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
 </style></head><body><div class="shell">
 <div class="toolbar">
- <div class="tb-row">
-  <div class="tb-group tb-label">Tools</div>
-  <div class="tb-group">
-   <button class="tool active" data-tool="select">↖</button>
-   <button class="tool" data-tool="agent">♟</button>
-   <button class="tool" data-tool="ability">☣</button>
+ <div class="row">
+  <div class="group"><span class="label">Tools</span>
+   <button class="tool active" data-tool="select">↖ Select</button>
+   <button class="tool" data-tool="agent">♟ Agent</button>
+   <button class="tool" data-tool="ability">☣ Utility</button>
+   <button class="tool" data-tool="wall">▰ Wall</button>
+   <button class="tool" data-tool="arrow">➜ Arrow</button>
+   <button class="tool" data-tool="draw">✎ Draw</button>
   </div>
-  <div class="tb-group">
-   <button class="tool" data-tool="wall">▰</button>
-   <button class="tool" data-tool="arrow">➜</button>
-   <button class="tool" data-tool="draw">✎</button>
+  <div class="group"><span class="label">Zoom</span>
+   <button class="tool" id="zoomOut">－</button>
+   <button class="tool" id="resetZoom">100%</button>
+   <button class="tool" id="zoomIn">＋</button>
   </div>
  </div>
- <div class="tb-row">
-  <div class="tb-group tb-label">Edit</div>
-  <div class="tb-group">
-   <button class="tool" id="rotateAgent" title="Rotate selected agent's vision cone">↻</button>
+ <div class="row" style="margin-top:4px;padding-top:8px;border-top:1px solid #ffffff0a">
+  <div class="group"><span class="label">Perspective</span>
+   <select id="viewSelect"><option value="Attack">Attacker POV</option><option value="Defense">Defender POV</option></select>
+   <select id="attackerSpawnEdge" title="Map edge for Attacker spawn"><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="bottom" selected>Bottom</option></select>
+   <select id="defenderSpawnEdge" title="Map edge for Defender spawn"><option value="left">Left</option><option value="right">Right</option><option value="top" selected>Top</option><option value="bottom">Bottom</option></select>
+  </div>
+  <div class="group"><span class="label">Active Agent</span>
+   <select id="agentSelect"></select>
+   <select id="sideSelect"><option value="Attack">Attacker</option><option value="Defense">Defender</option></select>
+   <select id="abilitySelect"></select>
+   <span id="abilityIconPreview" style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px"></span>
+  </div>
+  <div class="group">
+   <button class="tool" id="rotateAgent" title="Rotate selected agent vision">↻</button>
    <button class="tool" id="undo">↶</button>
-   <button class="tool" id="clear">⌫</button>
-   <button class="tool" id="export">⇩</button>
+   <button class="tool" id="clear">⌫ Clear</button>
+   <button class="tool" id="export">⇩ Export</button>
   </div>
-  <div class="tb-group">
-   <span class="hint" id="hint">Choose a tool, then click or drag on the map.</span>
-  </div>
+  <span class="hint" id="hint">Select a tool to begin</span>
  </div>
 </div>
 <div class="viewport" id="viewport"><div class="stage" id="stage"><canvas id="board" width="1000" height="760"></canvas></div></div>
@@ -517,8 +526,13 @@ function inside(p){let r=fit();return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function hit(p){for(let i=agents.length-1;i>=0;i--)if(dist(p,agents[i])<24)return{type:'agent',i};for(let i=abilities.length-1;i>=0;i--)if(dist(p,abilities[i])<20)return{type:'ability',i};return null}
 function cross(a,b,c,d){let den=(b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x);if(Math.abs(den)<.0001)return null;let t=((c.x-a.x)*(d.y-c.y)-(c.y-a.y)*(d.x-c.x))/den;let u=((c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x))/den;if(t>0&&t<=1&&u>=0&&u<=1)return{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y),t};return null}
-function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(!h)return;let d1=dist(a,h),d2=dist(b,h);if(d1>80||d2>80)return;if(h.t>0&&h.t<1&&h.u>=0&&h.u<=1){if(!best||h.t<best.t){best=h}}return best})}
-function cone(a){let color=a.side==='Attack'?'rgba(255,70,85,.15)':'rgba(85,168,255,.15)',edge=a.side==='Attack'?'rgba(255,90,105,.35)':'rgba(85,168,255,.35)';// Smaller cone angle, respects view rotationconst viewAngle = view==='Defense'?Math.PI:0;let start=a.angle-viewAngle-Math.PI/8,end=a.angle-viewAngle+Math.PI/8;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=24;i++){let ang=start+(end-start)*i/24;let far={x:a.x+Math.cos(ang)*800,y:a.y+Math.sin(ang)*800};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1;ctx.stroke()}
+function rayHit(a,b){let best=null;walls.forEach(w=>{let h=cross(a,b,w.a,w.b);if(!h)return;let d1=dist(a,h),d2=dist(b,h);if(d1>80||d2>80)return;if(h.t>0&&h.t<1&&h.u>=0&&h.u<=1){if(!best||h.t<best.t){best=h}}return best});}
+
+// Wall tracing: sample map image pixels to detect occluding terrain
+// Returns true if the segment from 'a' to 'b' passes through a non-floor pixel of the map
+function rayTouchesMapWall(a,b){if(!mapReady||!cfg.mapImage)return false;let r=fit();let sx=a.x-500, sy=a.y-380, ex=b.x-500, ey=b.y-380;let w=r.w/h*mapImg.width|0, h=mapImg.height|0;let step=Math.max(1, Math.floor(Math.hypot(ex-sx,ey-sy)/50));for(let i=0;i<=step;i++){let t=i/step;let px=sx+(ex-sx)*t,py=sy+(ey-sy)*t;let cx=Math.floor((px+500)/2*mapImg.width/1000*w)|0,cy=Math.floor((py+380)/2*mapImg.height/760*h)|0;if(cx>=0&&cx<w&&cy>=0&&cy<h){let idx=(cy*w+cx)*4;let d=mapImg.data[idx];if(d<128)return true}// Also check a few offset points for robustnessfor(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){let cx2=Math.max(0,Math.min(w-1,cx+dx)),cy2=Math.max(0,Math.min(h-1,cy+dy));let idx2=(cy2*w+cx2)*4;let d2=mapImg.data[idx2];if(d2<128)return true}}return false;}
+'.rgba(85,168,255,.35)';// Smaller cone angle, respects view rotation
+const viewAngle = view==='Defense'?Math.PI:0;let start=a.angle-viewAngle-Math.PI/8,end=a.angle-viewAngle+Math.PI/8;ctx.beginPath();ctx.moveTo(a.x,a.y);let first=true;for(let i=0;i<=24;i++){let ang=start+(end-start)*i/24;let far={x:a.x+Math.cos(ang)*800,y:a.y+Math.sin(ang)*800};let h=rayHit(a,far),p=h||far;if(first){ctx.lineTo(p.x,p.y);first=false}else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=1;ctx.stroke()}
 function drawAgent(a){let im=images[(a.name||'').toLowerCase()];ctx.save();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.clip();if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,a.x-19,a.y-19,38,38);else{ctx.fillStyle='#263448';ctx.fillRect(a.x-19,a.y-19,38,38);ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name.slice(0,3).toUpperCase(),a.x,a.y+4)}ctx.restore();ctx.beginPath();ctx.arc(a.x,a.y,19,0,Math.PI*2);ctx.strokeStyle=a.side==='Attack'?'#ff4655':'#55a8ff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(a.name,a.x,a.y+34)}
 function abilityGlyph(name){let n=(name||'').toLowerCase();if(/smoke|cloud|dark cover|nebula|veil|screen/.test(n))return '☁';if(/flash|blind|dizzy|reveal|recon|haunt|spycam/.test(n))return '◉';if(/wall|barrier|orbital|molly|incendiary|fire|snake bite|aftershock/.test(n))return '▰';if(/dash|teleport|gatecrash|satchel|updraft/.test(n))return '➤';if(/heal|resurrect|revive/.test(n))return '✚';return '✦'}
 function drawSmoke(a){
@@ -563,7 +577,7 @@ document.getElementById('rotateAgent').onclick=()=>{if(selected){selected.angle=
 document.getElementById('undo').onclick=restore;document.getElementById('clear').onclick=()=>{snap();agents=[];abilities=[];walls=[];arrows=[];strokes=[];selected=null;draw()};
 function setZoom(v){zoom=Math.max(.65,Math.min(2.2,v));canvas.style.width=(100*zoom)+'%';canvas.style.maxWidth='none';stage.style.width=(100*zoom)+'%';document.getElementById('hint').textContent='Zoom '+Math.round(zoom*100)+'% · scroll the map area to pan.'}
 document.getElementById('zoomIn').onclick=()=>setZoom(zoom+.15);document.getElementById('zoomOut').onclick=()=>setZoom(zoom-.15);document.getElementById('resetZoom').onclick=()=>{setZoom(1);viewport.scrollTo(0,0)};
-document.getElementById('export').onclick=()=>{let data={map:cfg.mapName,view,spawnEdges:{attacker:attackerSpawnEdge.value,defender:defenderSpawnEdge.value},exportedAt:new Date().toISOString(),agents,abilities,walls,arrows,drawings:strokes,notice:'Vision cones now trace walls for realistic LOS approximation. They stop at drawn wall segments; official game collision geometry is not embedded and cones may not perfectly match in-game hitboxes.'};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href)};
+document.getElementById('export').onclick=()=>{let data={map:cfg.mapName,view,spawnEdges:{attacker:attackerSpawnEdge.value,defender:defenderSpawnEdge.value},exportedAt:new Date().toISOString(),agents,abilities,walls,arrows,drawings:strokes,notice:'Vision cones now trace walls for realistic LOS approximation. They stop at drawn wall segments; official game collision geometry is not embedded and cones may not perfectly match in-game hitboxes. Use Attacker/Defender POV switch to rotate the map.'};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valorant-'+cfg.mapName.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-strategy.json';a.click();URL.revokeObjectURL(a.href)};
 function animate(){anim++;if(abilities.length)draw();requestAnimationFrame(animate)}draw();animate();
 </script></body></html>"""
     html = html.replace("__PAYLOAD__", payload_json)
