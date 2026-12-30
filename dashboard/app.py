@@ -1559,6 +1559,8 @@ elif page == "Maps":
 # ============================================================
 
 elif page == "Planner":
+    st.error("PLANNER DEBUG: Python reached the Planner page.")
+    
     heading(
         "TACTICAL WORKSPACE",
         "Strategy planner",
