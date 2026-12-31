@@ -770,16 +770,6 @@ canvas {
 function drawMap() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const isDefense = sideSelect.value === "Defense";
-
-    ctx.save();
-
-    if (isDefense) {
-        // Rotate the complete tactical board 180 degrees.
-        ctx.translate(canvas.width, canvas.height);
-        ctx.rotate(Math.PI);
-    }
-
     drawGrid();
 
     if (mapReady) {
@@ -800,20 +790,18 @@ function drawMap() {
         ctx.fill();
     }
 
-    ctx.restore();
-
     agentCount.textContent = "Agents placed: " + agents.length;
 }
 
 
     function getCanvasPoint(event) {
-        const rect = canvas.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect();
 
-        return {
-            x: (event.clientX - rect.left) * canvas.width / rect.width,
-            y: (event.clientY - rect.top) * canvas.height / rect.height
-        };
-    }
+    return {
+        x: (event.clientX - rect.left) * canvas.width / rect.width,
+        y: (event.clientY - rect.top) * canvas.height / rect.height
+    };
+}
 
     function setTool(tool) {
         activeTool = tool;
@@ -936,15 +924,14 @@ function drawMap() {
     });
 
     agentSelect.addEventListener("change", updateAbilities);
-    
-    sideSelect.addEventListener("change", function () {
-    drawMap();
 
-    setStatus(
-        sideSelect.value +
-        " perspective selected. Spawn orientation updated."
-    );
-});
+    sideSelect.addEventListener("change", function () {
+        drawMap();
+
+        setStatus(
+            sideSelect.value + " POV selected."
+        );
+    });
 
     toolSelect.addEventListener("change", function () {
         setTool(toolSelect.value);
