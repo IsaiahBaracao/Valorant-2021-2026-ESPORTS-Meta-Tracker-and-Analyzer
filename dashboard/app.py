@@ -2027,6 +2027,10 @@ elif page == "Planner":
     }
 
     minimap_url = map_lookup.get(chosen_map.casefold(), "")
+   
+    st.write("DEBUG — Selected map:", chosen_map)
+    st.write("DEBUG — Map URL:", minimap_url)
+    st.write("DEBUG — Available maps:", list(map_minimaps.keys()))
 
     st.caption(
         "Use the board toolbar to choose agents, team side, "
