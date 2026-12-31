@@ -416,10 +416,6 @@ def load_map_minimaps():
 
     return minimaps
 
-
-
-
-
 def render_strategy_board(
     map_name: str,
     map_image: str | None,
@@ -1917,21 +1913,6 @@ elif page == "Planner":
         "Build executes, defensive setups, utility lineups and rotations on an interactive map.",
     )
 
-    st.markdown(
-        """
-        <div class="hero" style="margin-top:0">
-          <div class="eyebrow">PLAN THE EXECUTE • CONTROL THE SPACE</div>
-          <div class="hero-title" style="font-size:2.05rem">
-            Your team's tactical whiteboard.
-          </div>
-          <div class="hero-sub">
-            Place agent portraits, visualize team vision, mark walls,
-            animate utility, and draw plans directly on the minimap.
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
     # --------------------------------------------------------
     # MAP SELECTION
