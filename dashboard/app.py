@@ -766,29 +766,45 @@ canvas {
         });
     }
 
-    function drawMap() {
-        drawGrid();
 
-        if (mapReady) {
-            ctx.save();
-            ctx.globalAlpha = 0.9;
-            ctx.drawImage(mapImg, 0, 0, canvas.width, canvas.height);
-            ctx.restore();
-        }
+function drawMap() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        drawWalls();
-        drawUtilities();
-        drawAgents();
+    const isDefense = sideSelect.value === "Defense";
 
-        if (wallStart) {
-            ctx.beginPath();
-            ctx.arc(wallStart.x, wallStart.y, 8, 0, Math.PI * 2);
-            ctx.fillStyle = "#ffcf5c";
-            ctx.fill();
-        }
+    ctx.save();
 
-        agentCount.textContent = "Agents placed: " + agents.length;
+    if (isDefense) {
+        // Rotate the complete tactical board 180 degrees.
+        ctx.translate(canvas.width, canvas.height);
+        ctx.rotate(Math.PI);
     }
+
+    drawGrid();
+
+    if (mapReady) {
+        ctx.save();
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(mapImg, 0, 0, canvas.width, canvas.height);
+        ctx.restore();
+    }
+
+    drawWalls();
+    drawUtilities();
+    drawAgents();
+
+    if (wallStart) {
+        ctx.beginPath();
+        ctx.arc(wallStart.x, wallStart.y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffcf5c";
+        ctx.fill();
+    }
+
+    ctx.restore();
+
+    agentCount.textContent = "Agents placed: " + agents.length;
+}
+
 
     function getCanvasPoint(event) {
         const rect = canvas.getBoundingClientRect();
@@ -920,6 +936,15 @@ canvas {
     });
 
     agentSelect.addEventListener("change", updateAbilities);
+    
+    sideSelect.addEventListener("change", function () {
+    drawMap();
+
+    setStatus(
+        sideSelect.value +
+        " perspective selected. Spawn orientation updated."
+    );
+});
 
     toolSelect.addEventListener("change", function () {
         setTool(toolSelect.value);
