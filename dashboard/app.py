@@ -393,8 +393,9 @@ def load_agent_details():
 
 @st.cache_data(ttl=86400, show_spinner=False)
 
+
 def load_map_minimaps():
-    """Return official tactical map layouts keyed by map display name."""
+    """Load public VALORANT tactical minimap images."""
     minimaps = {}
 
     try:
@@ -406,7 +407,7 @@ def load_map_minimaps():
 
         for item in response.json().get("data", []):
             name = item.get("displayName")
-            image = item.get("mapUrl")
+            image = item.get("displayIcon")
 
             if name and image:
                 minimaps[name.strip().casefold()] = image
