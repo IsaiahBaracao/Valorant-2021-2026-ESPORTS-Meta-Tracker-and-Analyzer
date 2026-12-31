@@ -1011,8 +1011,6 @@ canvas {
         scrolling=True,
     )
 
-    components.html(html, height=820, scrolling=False)
-
 def numeric_columns(data: pd.DataFrame) -> pd.DataFrame:
     data = data.copy()
     for column in [
